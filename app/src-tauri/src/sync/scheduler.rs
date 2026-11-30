@@ -7,6 +7,7 @@
 use crate::commands::AppState;
 use crate::error::{AppError, Result};
 use crate::sync::engine::{self, SyncResult};
+use crate::sync::conflicts::ConflictResolution;
 use crate::sync::s3::{S3Client, S3Config};
 use crate::vault::Vault;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -264,15 +265,20 @@ fn attempt_too_soon(state: &AppState) -> bool {
 }
 
 pub fn run(app: &AppHandle, trigger: &str) -> Result<Option<SyncResult>> {
+    run_resolving(app, trigger, None)
+}
+
+pub fn run_resolving(app: &AppHandle, trigger: &str, decisions: Option<&[ConflictResolution]>) -> Result<Option<SyncResult>> {
     let state = app.state::<AppState>();
     if state.auto_sync_busy.swap(true, Ordering::SeqCst) {
+        if matches!(trigger, "manual" | "resolve") { return Err(AppError::Busy); }
         return Ok(None);
     }
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let _guard = BusyGuard {
             flag: &state.auto_sync_busy,
         };
-        run_locked(app, &state, trigger)
+        run_locked(app, &state, trigger, decisions)
     }));
     let outcome = match outcome {
         Ok(result) => result,
@@ -318,6 +324,7 @@ pub fn run(app: &AppHandle, trigger: &str) -> Result<Option<SyncResult>> {
                     "ok": false,
                     "trigger": trigger,
                     "message": e.to_string(),
+                    "error": e,
                 }),
             );
         }
@@ -341,7 +348,7 @@ fn mark_initial_cloud_sync_done(state: &AppState) {
     }
 }
 
-fn run_locked(app: &AppHandle, state: &AppState, trigger: &str) -> Result<Option<SyncResult>> {
+fn run_locked(app: &AppHandle, state: &AppState, trigger: &str, decisions: Option<&[ConflictResolution]>) -> Result<Option<SyncResult>> {
     let (sync_config, app_cfg) = {
         let cfg = state
             .config
@@ -385,7 +392,7 @@ fn run_locked(app: &AppHandle, state: &AppState, trigger: &str) -> Result<Option
         engine::publish_after_edit_with(&vault, &client, blob_scope, Some(&progress))?
     } else {
         // startup / periodic / config / manual：都是先拉再推，不因「云端已有对象」跳过本地变更。
-        engine::pull_then_maybe_push_with(&vault, &client, blob_scope, Some(&progress))?
+        engine::pull_then_maybe_push_resolving(&vault, &client, blob_scope, Some(&progress), decisions)?
     };
     if !vault.is_unlocked() {
         return Err(AppError::Locked);

@@ -223,6 +223,22 @@ pub fn save_secrets(vault: &Vault, secrets: &Secrets) -> Result<()> {
     Ok(())
 }
 
+/// Retain both pre-decision TOTP snapshots in the same encrypted transaction as the merge.
+/// Deliberately local-only; no plaintext seed or recovery key is returned over IPC.
+pub fn save_totp_conflict_backup(
+    vault: &Vault,
+    local: &TotpData,
+    local_seeds: &std::collections::HashMap<String, String>,
+    remote: &TotpData,
+    remote_seeds: &std::collections::HashMap<String, String>,
+) -> Result<()> {
+    let _access = transaction::access(vault.root())?;
+    let key = zeroize::Zeroizing::new(vault.subkey(LABEL_METADATA)?);
+    let json = zeroize::Zeroizing::new(serde_json::to_vec(&(local, local_seeds, remote, remote_seeds))?);
+    let path = vault.root().join("data").join(format!("totp-conflict-backup-{}.enc", uuid::Uuid::new_v4()));
+    transaction::write(vault.root(), &path, &seal(&key, &json)?)
+}
+
 /// 首次解锁：把 config.json 里的旧明文写进 secrets.enc，再补回内存供设置页回填。
 /// 必须先成功落盘信封，再清待迁区——反过来会在写失败时把唯一副本丢掉。
 pub fn migrate_and_hydrate_config_secrets(

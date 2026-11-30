@@ -16,6 +16,7 @@ use crate::store;
 use crate::store::blob;
 use crate::sync::backup::deploy_key_to_workspace;
 use crate::sync::s3::S3Client;
+use crate::sync::conflicts::{self, ConflictResolution};
 use crate::vault::crypto::{self, KEY_LEN, LABEL_SYNC_OBJECT, XNONCE_LEN};
 use crate::vault::envelope;
 use crate::vault::header::VaultHeader;
@@ -26,6 +27,10 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+
+#[cfg(test)]
+#[path = "conflict_sync_tests.rs"]
+mod conflict_sync_tests;
 
 /// 始终保留的最近快照份数。
 pub const MAX_RECENT_SNAPSHOTS: usize = 10;
@@ -1066,6 +1071,18 @@ fn pull_from_cloud_inner(
     blob_scope: BlobSyncScope,
     progress: Option<&dyn Fn(BlobSyncProgress)>,
 ) -> Result<(SyncResult, bool)> {
+    pull_from_cloud_resolving(vault, s3, apply_remote_ssh, adopt_remote_repos, blob_scope, progress, None)
+}
+
+fn pull_from_cloud_resolving(
+    vault: &Vault,
+    s3: &S3Client,
+    apply_remote_ssh: bool,
+    adopt_remote_repos: bool,
+    blob_scope: BlobSyncScope,
+    progress: Option<&dyn Fn(BlobSyncProgress)>,
+    decisions: Option<&[ConflictResolution]>,
+) -> Result<(SyncResult, bool)> {
     if !vault.is_unlocked() {
         return Err(AppError::Locked);
     }
@@ -1217,29 +1234,36 @@ fn pull_from_cloud_inner(
         crate::model::keep_repos_for_machine(&mut current_data, &machine_id);
         crate::sys::portableize_vault_data(&mut current_data);
         let mut current_secrets = store::load_secrets(vault)?;
-        let local_totp = store::load_totp(vault)?;
+        let mut local_totp = store::load_totp(vault)?;
         let local_acc = store::load_accounts(vault)?;
-        if let Some(remote_secrets) = &remote_secrets_snap {
-            reject_totp_conflicts(
-                &current_secrets,
-                remote_secrets,
-                &local_totp,
-                remote_totp_snap.as_ref().unwrap_or(&TotpData::default()),
+        let mut remote_totp_for_merge = remote_totp_snap.clone().unwrap_or_default();
+        if let Some(mut remote_secrets) = remote_secrets_snap.clone() {
+            let backup = decisions.map(|_| (current_secrets.totp_seeds.clone(), local_totp.clone()));
+            conflicts::prepare_merge(
+                &format!("{}:{}", vault.workspace_id(), s3.sync_scope_id()),
+                &mut current_secrets,
+                &mut remote_secrets,
+                &mut local_totp,
+                &mut remote_totp_for_merge,
+                decisions,
             )?;
+            if let Some((seeds, data)) = backup {
+                store::save_totp_conflict_backup(vault, &data, &seeds,
+                    remote_totp_snap.as_ref().unwrap_or(&TotpData::default()),
+                    &remote_secrets_snap.as_ref().unwrap().totp_seeds)?;
+            }
             current_secrets = crate::model::merge_secrets_with_meta(
                 current_secrets,
-                remote_secrets,
+                &remote_secrets,
                 Some(&local_totp),
-                remote_totp_snap.as_ref(),
+                Some(&remote_totp_for_merge),
                 Some(&local_acc),
                 remote_account_snap.as_ref(),
             );
+        } else if decisions.is_some() {
+            return Err(AppError::SyncConflictStale(Vec::new()));
         }
-        let merged_totp = if let Some(remote_totp) = remote_totp_snap.clone() {
-            crate::model::merge_totp_data(local_totp.clone(), remote_totp)
-        } else {
-            local_totp.clone()
-        };
+        let merged_totp = crate::model::merge_totp_data(local_totp.clone(), remote_totp_for_merge);
         let merged_acc = if let Some(remote_acc) = remote_account_snap.clone() {
             crate::model::merge_account_data(local_acc.clone(), remote_acc)
         } else {
@@ -2202,6 +2226,7 @@ fn stable_state_hash(
         "totpSeeds": seeds,
         "accountSecrets": account_secrets,
         "totpEntries": totp_entries,
+        "totpSeedResolutions": totp.seed_resolutions,
         "accountEntries": account_entries,
         "fileEntries": file_entries,
         "noteEntries": note_entries,
@@ -2254,6 +2279,16 @@ pub fn pull_then_maybe_push_with(
     blob_scope: BlobSyncScope,
     progress: Option<&dyn Fn(BlobSyncProgress)>,
 ) -> Result<SyncResult> {
+    pull_then_maybe_push_resolving(vault, s3, blob_scope, progress, None)
+}
+
+pub fn pull_then_maybe_push_resolving(
+    vault: &Vault,
+    s3: &S3Client,
+    blob_scope: BlobSyncScope,
+    progress: Option<&dyn Fn(BlobSyncProgress)>,
+    decisions: Option<&[ConflictResolution]>,
+) -> Result<SyncResult> {
     if !vault.is_unlocked() {
         return Err(AppError::Locked);
     }
@@ -2269,13 +2304,17 @@ pub fn pull_then_maybe_push_with(
 
     if remote_before.is_some() {
         let (pulled, need_push) =
-            pull_from_cloud_inner(vault, s3, false, false, blob_scope, progress)?;
+            pull_from_cloud_resolving(vault, s3, false, false, blob_scope, progress, decisions)?;
         let header_changed = remote_before
             .as_ref()
             .and_then(|m| m.header_sha256.as_deref())
             != Some(sha256_hex(&serde_json::to_vec(vault.header())?).as_str());
         if should_upload_after_pull(need_push || header_changed) {
-            let pushed = push_to_cloud_with(vault, s3, blob_scope, progress)?;
+            let pushed = push_to_cloud_with(vault, s3, blob_scope, progress).map_err(|e| {
+                if decisions.is_some() {
+                    AppError::SyncUploadPending(e.to_string())
+                } else { e }
+            })?;
             return Ok(SyncResult {
                 message: format!("已拉取并推送：{}", pushed.message),
                 ..pushed
@@ -2287,6 +2326,9 @@ pub fn pull_then_maybe_push_with(
         });
     }
 
+    if decisions.is_some() {
+        return Err(AppError::SyncConflictStale(Vec::new()));
+    }
     if local_has_syncable_assets(vault)? {
         let pushed = push_to_cloud_with(vault, s3, blob_scope, progress)?;
         return Ok(SyncResult {

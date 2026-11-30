@@ -1296,6 +1296,27 @@
     "exportSavedTitle": "Saved to disk",
     "exportSavedBody": "The file was saved to: {{path}}"
   },
+  "syncConflict": {
+    "title": "Resolve 2FA sync conflicts",
+    "pending": "Conflicts need attention",
+    "hint": "The authenticator seeds differ. Compare entries and modification times, then choose which version to keep. Changed fields are highlighted.",
+    "seedDiff": "Conflicting field: authenticator seed (hidden)",
+    "local": "Local version",
+    "remote": "Cloud version",
+    "newer": "Modified more recently",
+    "chooseNewer": "Select by newer time",
+    "keepAll": "Keep both for all",
+    "noNewer": "Times are equal or unavailable. Choose manually.",
+    "backupHint": "Time-based selection only preselects choices until you apply. Entry modification time does not prove seed validity; keep both if unsure. Both 2FA snapshots are backed up locally in encrypted form before merging.",
+    "remaining": "{{count}} choices remaining",
+    "ready": "All selected. Review before applying.",
+    "apply": "Apply choices and continue sync",
+    "applying": "Merging and syncing…",
+    "inspect": "View and resolve conflicts",
+    "notRun": "Sync did not run. Unlock the vault and save a usable cloud configuration.",
+    "choose": { "local": "Use local", "remote": "Use cloud", "both": "Keep both" },
+    "fields": { "issuer": "Service", "account": "Account", "updatedAt": "Modified", "algorithm": "Algorithm", "digits": "Digits", "period": "Period (s)", "group": "Group", "url": "URL", "note": "Note" }
+  },
   "syncPage": {
     "wifiOnly": "Sync attachments on Wi-Fi only",
     "wifiOnlyHint": "On cellular, sync identities, accounts, and note text only. Large files wait for Wi-Fi or a manual push.",

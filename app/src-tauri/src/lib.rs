@@ -225,6 +225,7 @@ pub fn run() {
             commands::sync::list_cloud_snapshots,
             commands::sync::restore_cloud_snapshot,
             commands::sync::run_auto_sync_now,
+            commands::sync::resolve_cloud_sync_conflicts,
             commands::sync::preview_cloud_restore,
             commands::sync::restore_from_cloud,
             commands::locale::get_ui_locale,

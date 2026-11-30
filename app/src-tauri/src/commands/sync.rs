@@ -582,6 +582,20 @@ pub async fn run_auto_sync_now(app: AppHandle) -> Result<Option<SyncResult>> {
     run_cloud_io(move || crate::sync::scheduler::run(&app, "manual")).await
 }
 
+#[tauri::command]
+pub async fn resolve_cloud_sync_conflicts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    resolutions: Vec<crate::sync::conflicts::ConflictResolution>,
+) -> Result<SyncResult> {
+    crate::commands::ensure_writes_allowed(&state)?;
+    clone_unlocked_vault(&state)?;
+    run_cloud_io(move || {
+        crate::sync::scheduler::run_resolving(&app, "resolve", Some(&resolutions))?
+            .ok_or_else(|| AppError::Invalid("同步未执行，请确认保险库已解锁且云同步配置可用".into()))
+    }).await
+}
+
 fn validate_s3_config(cfg: &S3Config) -> Result<()> {
     if cfg.endpoint.trim().is_empty()
         || cfg.bucket.trim().is_empty()

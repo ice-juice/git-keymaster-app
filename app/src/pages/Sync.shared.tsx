@@ -19,6 +19,10 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   api,
   errMessage,
+  errCode,
+  syncConflictsFromError,
+  type TotpSyncConflict,
+  type SyncConflictResolution,
   type S3Config,
   type CloudSyncStatus,
   type BackupSummary,
@@ -40,6 +44,7 @@ import {
   autoSyncSelectValue,
 } from "../shared/autoSyncPresets";
 import { can } from "../platform/capabilities";
+import { SyncConflictPanel } from "../ui/SyncConflictPanel";
 
 type S3AuthIntent = "export" | "share" | "reveal";
 
@@ -78,6 +83,8 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<TotpSyncConflict[]>([]);
+  const [savedConflict, setSavedConflict] = useState(false);
   const [configSaved, setConfigSaved] = useState(false);
   const [autoSync, setAutoSync] = useState<AutoSyncSettings | null>(null);
   const [savingAuto, setSavingAuto] = useState(false);
@@ -122,6 +129,10 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
       }
       setCloudStatus(page.status);
       setAutoSync(page.autoSync);
+      const lastMessage = page.autoSync.lastAutoSyncMessage || "";
+      const unresolved = (/2FA/.test(lastMessage) && /冲突|不同种子/.test(lastMessage) || /冲突内容已变化/.test(lastMessage)) && !/已保存到本机/.test(lastMessage);
+      setSavedConflict(unresolved);
+      if (unresolved) setSyncNotice(t("syncPage.failErr", { error: lastMessage }));
       setSnapshots(page.snapshots);
     } catch (e) {
       console.error(e);
@@ -164,10 +175,12 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let unlistenBlob: (() => void) | undefined;
-    listen<{ ok: boolean; message: string; syncedAt?: string }>("cloud-auto-sync", (ev) => {
+    listen<{ ok: boolean; message: string; syncedAt?: string; error?: unknown }>("cloud-auto-sync", (ev) => {
       const p = ev.payload;
       setSyncNotice(p.ok ? t("syncPage.okMsg", { message: p.message }) : t("syncPage.failErr", { error: p.message }));
       setBlobProgress(null);
+      const found = syncConflictsFromError(p.error);
+      if (found !== null || p.ok) setConflicts(found || []);
       void loadInitial();
     })
       .then((fn) => {
@@ -377,22 +390,32 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
     return true;
   }
 
-  async function runSyncNow() {
+  async function runSyncNow(resolutions?: SyncConflictResolution[]) {
     if (!ensureConfigured()) return;
     setSyncing(true);
     setSyncNotice(null);
     try {
-      const res = await api.runAutoSyncNow();
-      setSyncNotice(
-        res
-          ? t("syncPage.okMsg", { message: res.message })
-          : t("syncPage.okMsg", { message: t("syncPage.alreadyLatest") }),
-      );
+      const res = resolutions ? await api.resolveCloudSyncConflicts(resolutions) : await api.runAutoSyncNow();
+      if (!res) {
+        setSyncNotice(t("syncConflict.notRun"));
+        return;
+      }
+      setConflicts([]);
+      setSavedConflict(false);
+      setSyncNotice(t("syncPage.okMsg", { message: res.message }));
       const settings = await api.getAutoSyncSettings();
       setAutoSync(settings);
       await refreshStatus();
     } catch (e) {
       setSyncNotice(t("syncPage.failErr", { error: errMessage(e) }));
+      const found = syncConflictsFromError(e);
+      if (found !== null) {
+        setConflicts(found);
+        setSavedConflict(found.length > 0);
+      } else if (errCode(e) === "SYNC_UPLOAD_PENDING") {
+        setConflicts([]);
+        setSavedConflict(false);
+      }
     } finally {
       setSyncing(false);
     }
@@ -515,6 +538,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   }
 
   const statusLabel = (() => {
+    if (conflicts.length || savedConflict) return { text: t("syncConflict.pending"), cls: "warn" };
     if (!cloudStatus) return { text: t("syncPage.stChecking"), cls: "muted" };
     switch (cloudStatus.status) {
       case "synced":
@@ -664,14 +688,14 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                       color: cloudStatus?.remoteExists ? "var(--green)" : "var(--text-soft)",
                     }}
                   >
-                    {cloudStatus?.status === "checking" || (loadingStatus && !cloudStatus?.remoteExists)
+                    {conflicts.length || savedConflict ? t("syncConflict.pending") : loadingStatus
                       ? t("syncPage.checkingEllipsis")
                       : cloudStatus?.remoteExists
                         ? t("syncPage.ready")
                         : t("syncPage.needFirstPush")}
                   </div>
                   <div className="stat-card-sub">
-                    {cloudStatus?.status === "checking"
+                    {conflicts.length || savedConflict ? t("syncConflict.seedDiff") : loadingStatus
                       ? t("syncPage.readingManifest")
                       : cloudStatus?.headerReady
                         ? t("syncPage.headerOk")
@@ -720,6 +744,11 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               </div>
             )}
 
+            {conflicts.length > 0 && <SyncConflictPanel
+              key={JSON.stringify(conflicts.map(c => [c.id, c.local.version, c.remote.version]))}
+              conflicts={conflicts} busy={syncing || writesLocked}
+              onResolve={resolutions => void runSyncNow(resolutions)}
+            />}
             <div className="sync-action-bar">
               <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, flex: 1, minWidth: 180 }}>
                 {t("syncPage.statusHint")}
@@ -732,7 +761,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                   onClick={() => void runSyncNow()}
                 >
                   <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
-                  {syncing ? t("syncPage.pullingSync") : t("syncPage.syncNow")}
+                  {syncing ? t("syncPage.pullingSync") : savedConflict && !conflicts.length ? t("syncConflict.inspect") : t("syncPage.syncNow")}
                 </button>
               </div>
             </div>

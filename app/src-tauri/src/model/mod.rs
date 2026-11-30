@@ -255,6 +255,17 @@ pub struct TotpData {
     pub groups: Vec<GroupMeta>,
     #[serde(default, serialize_with = "serde_maps::ordered_string_map")]
     pub deleted_entries: HashMap<String, String>,
+    /// Explicit decisions, encrypted with metadata and propagated to other devices.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub seed_resolutions: std::collections::BTreeSet<TotpSeedResolution>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpSeedResolution {
+    pub id: String,
+    pub selected_seed: String,
+    pub superseded_version: String,
 }
 
 /// data/accounts.enc
@@ -750,6 +761,7 @@ pub fn merge_totp_data(local: TotpData, remote: TotpData) -> TotpData {
         entries,
         groups: merge_groups(local.groups, remote.groups),
         deleted_entries: deleted,
+        seed_resolutions: local.seed_resolutions.union(&remote.seed_resolutions).cloned().collect(),
     }
 }
 

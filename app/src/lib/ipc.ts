@@ -394,6 +394,26 @@ export interface SyncResult {
   message: string;
 }
 
+export type SyncConflictChoice = "local" | "remote" | "both";
+export interface TotpSyncConflict {
+  id: string;
+  local: { entry: TotpEntry; version: string };
+  remote: { entry: TotpEntry; version: string };
+  newer: "local" | "remote" | null;
+}
+export interface SyncConflictResolution {
+  id: string;
+  localVersion: string;
+  remoteVersion: string;
+  choice: SyncConflictChoice;
+}
+
+export function syncConflictsFromError(error: unknown): TotpSyncConflict[] | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  if (error.code !== "SYNC_CONFLICT" && error.code !== "SYNC_CONFLICT_STALE") return null;
+  return "conflicts" in error && Array.isArray(error.conflicts) ? error.conflicts as TotpSyncConflict[] : [];
+}
+
 export interface AutoSyncSettings {
   minutes: number;
   lastAutoSyncAt?: string | null;
@@ -686,6 +706,8 @@ export const api = {
   restoreCloudSnapshot: (snapshotId: string) =>
     invoke<SyncResult>("restore_cloud_snapshot", { snapshotId }),
   runAutoSyncNow: () => invoke<SyncResult | null>("run_auto_sync_now"),
+  resolveCloudSyncConflicts: (resolutions: SyncConflictResolution[]) =>
+    invoke<SyncResult>("resolve_cloud_sync_conflicts", { resolutions }),
   previewCloudRestore: (syncConfig: S3Config, recoveryKey: string) =>
     invoke<CloudRestorePreview>("preview_cloud_restore", { syncConfig, recoveryKey }),
     restoreFromCloud: (args: {

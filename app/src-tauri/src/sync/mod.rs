@@ -5,6 +5,7 @@
 //! - `engine`: 端到端加密同步引擎（对象 HMAC 散列化、清单一致性保证）
 
 pub mod backup;
+pub mod conflicts;
 pub mod engine;
 pub mod s3;
 pub mod scheduler;

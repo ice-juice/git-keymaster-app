@@ -1296,6 +1296,27 @@
     "exportSavedTitle": "已保存到磁盘",
     "exportSavedBody": "文件已保存到：{{path}}"
   },
+  "syncConflict": {
+    "title": "解决 2FA 同步冲突",
+    "pending": "有冲突待处理",
+    "hint": "两端的验证器种子不同。请比较条目和修改时间，再选择要保留的版本；不同字段已高亮。",
+    "seedDiff": "冲突字段：验证器种子（已隐藏）",
+    "local": "本地版本",
+    "remote": "云端版本",
+    "newer": "修改时间较新",
+    "chooseNewer": "按较新时间选择",
+    "keepAll": "全部保留两份",
+    "noNewer": "修改时间相同或无法判断，请手动选择。",
+    "backupHint": "按时间选择只会预选，点击应用后才生效。条目修改时间不一定代表种子有效性；不确定时可保留两份。合并前自动保存两端 2FA 的本机加密副本。",
+    "remaining": "还有 {{count}} 项未选择",
+    "ready": "已全部选择，请确认后应用",
+    "apply": "应用选择并继续同步",
+    "applying": "正在合并并同步…",
+    "inspect": "查看并解决冲突",
+    "notRun": "本次未执行同步，请确认已解锁并保存云同步配置。",
+    "choose": { "local": "使用本地", "remote": "使用云端", "both": "两份都保留" },
+    "fields": { "issuer": "服务", "account": "账号", "updatedAt": "修改时间", "algorithm": "算法", "digits": "位数", "period": "周期（秒）", "group": "分组", "url": "网址", "note": "备注" }
+  },
   "syncPage": {
     "wifiOnly": "仅 Wi-Fi 同步附件",
     "wifiOnlyHint": "移动数据下只同步身份、账密与备忘录正文，大附件等下次 Wi-Fi 或手动推送。",
