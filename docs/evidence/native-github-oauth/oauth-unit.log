@@ -1,0 +1,37 @@
+   Compiling app v1.13.1 (<项目根目录>\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.64s
+     Running unittests src\lib.rs (target\debug\deps\app_lib-a3750512326345ee.exe)
+
+running 30 tests
+test github_auth::secure_store::tests::native_store_roundtrip_search_delete ... ignored, requires an interactive OS credential store; run explicitly on each target platform
+test github_auth::protocol::tests::pending_and_slow_down_obey_provider_interval ... ok
+test github_auth::protocol::tests::oauth_errors_in_http_success_never_become_connected ... ok
+test github_auth::secure_store::tests::malformed_keys_cannot_escape_the_owned_namespace ... ok
+test github_auth::models::tests::scopes_are_capabilities_not_exact_string_equality ... ok
+test github_auth::protocol::tests::pagination_never_forwards_credentials_to_other_origins_or_paths ... ok
+test github_auth::protocol::tests::refresh_pair_and_lifetimes_are_required ... ok
+test github_auth::integration_tests::oauth_redirects_are_not_followed_with_credentials ... ok
+test github_auth::catalog::tests::second_manager_cannot_consume_the_same_refresh_token ... ok
+test github_auth::catalog::tests::corrupt_catalog_is_preserved_and_never_reinitialized ... ok
+test github_auth::catalog::tests::staged_secret_survives_interruption_as_explicit_recoverable_intent ... ok
+test github_auth::catalog::tests::ambiguous_refresh_persists_reconnect_requirement_across_restart ... ok
+test github_auth::integration_tests::cleanup_failed_stages_never_removes_the_active_connection ... ok
+test github_auth::integration_tests::locking_discards_unsaved_rotated_tokens_and_restart_does_not_refresh_again ... ok
+test github_auth::integration_tests::lost_refresh_response_requires_reconnect_without_reusing_consumed_token ... ok
+test github_auth::integration_tests::factory_cleanup_retires_handles_so_late_stages_cannot_recreate_credentials ... ok
+test github_auth::integration_tests::recovery_rebuilds_missing_index_without_implicitly_binding_workspace ... ok
+test github_auth::integration_tests::failed_native_delete_persists_a_disabled_connection_until_retry ... ok
+test github_auth::manager::tests::pending_refresh_is_erased_at_deadline_without_another_api_call ... ok
+test github_auth::integration_tests::recovering_duplicate_subjects_keeps_one_unbound_connection ... ok
+test github_auth::integration_tests::upload_timeout_is_reconciled_against_the_selected_accounts_key ... ok
+test github_auth::integration_tests::retrying_native_save_keeps_the_issued_pair_without_rotating_again ... ok
+test github_auth::integration_tests::simultaneous_api_calls_share_one_refresh_rotation ... ok
+test github_auth::integration_tests::lost_upload_result_cannot_be_reposted_by_changing_operation_id ... ok
+test github_auth::integration_tests::lock_interrupts_inflight_api_read_instead_of_delivering_into_new_session ... ok
+test github_auth::integration_tests::only_confirmed_verified_identity_is_persisted_and_no_token_crosses_ipc ... ok
+test github_auth::integration_tests::wrong_browser_account_never_replaces_original_connection ... ok
+test github_auth::integration_tests::cancelling_new_attempt_preserves_existing_account_and_stops_polling ... ok
+test github_auth::integration_tests::vault_lock_during_native_save_does_not_activate_late_connection ... ok
+test github_auth::integration_tests::device_deadline_rejects_a_late_token_response ... ok
+
+test result: ok. 29 passed; 0 failed; 1 ignored; 0 measured; 508 filtered out; finished in 2.53s

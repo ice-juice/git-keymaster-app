@@ -54,6 +54,7 @@ import { PatGuideDialog } from "../ui/PatGuideDialog";
 import { ReauthDialog } from "../ui/ReauthDialog";
 import { LanguageCard } from "../ui/LanguageCard";
 import { isMobilePlatform } from "../lib/platform";
+import { GitHubConnectionsPanel } from "../ui/GitHubConnections";
 
 function closeActionLabel(action: "tray" | "quit" | null | undefined, t: (key: string) => string): string {
   if (action === "tray") return t("settings.closeTray");
@@ -2201,6 +2202,10 @@ export function SettingsView() {
                   </div>
                 </div>
               </Card>
+
+              {!isMobilePlatform() && <Card title={t("githubAuth.title")}>
+                <GitHubConnectionsPanel />
+              </Card>}
 
               <Card title={t("settings.patTitle")}>
                 <GithubPatSettings writesLocked={!!status?.writesLocked} />

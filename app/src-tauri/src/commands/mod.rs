@@ -7,6 +7,7 @@ pub mod assets;
 pub mod biometric;
 pub mod files;
 pub mod gh_cli;
+pub mod github_auth;
 pub mod locale;
 pub mod locker;
 pub mod notes;
@@ -120,6 +121,8 @@ impl UnlockGuard {
 
 /// 全局应用状态。
 pub struct AppState {
+    /// Device-local OAuth sessions; never stored in synced vault secrets.
+    pub github_auth: std::sync::Arc<crate::github_auth::manager::AuthManager>,
     /// Prevent workspace adoption/unlock while a destructive reset is authenticating or running.
     pub reset_busy: AtomicBool,
     /// Changes under the vault mutex on every lock/unlock/workspace replacement.
@@ -172,6 +175,7 @@ impl AppState {
 
     fn with_config(config: AppConfig) -> Self {
         AppState {
+            github_auth: std::sync::Arc::new(crate::github_auth::manager::AuthManager::default()),
             reset_busy: AtomicBool::new(false),
             session_epoch: AtomicU64::new(1),
             vault: Mutex::new(None),
@@ -262,6 +266,15 @@ pub fn ensure_writes_allowed(state: &AppState) -> crate::error::Result<()> {
 impl Default for AppState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl AppState {
+    /// Call at the same existing vault-mutex boundary as the prior epoch bump.
+    /// Cancels in-flight OAuth HTTP work and drops pending confirmation tokens.
+    pub fn advance_session_epoch(&self) {
+        self.session_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.github_auth.invalidate_sessions();
     }
 }
 

@@ -7,6 +7,8 @@ import onboardingZh from "../locales/onboarding.zh.json" with { type: "json" };
 import onboardingEn from "../locales/onboarding.en.json" with { type: "json" };
 import lockerZh from "../locales/locker.zh.json" with { type: "json" };
 import lockerEn from "../locales/locker.en.json" with { type: "json" };
+import githubAuthZh from "../locales/github-auth.zh.json" with { type: "json" };
+import githubAuthEn from "../locales/github-auth.en.json" with { type: "json" };
 
 export type UiLocale = "system" | "zh" | "en";
 export type ResolvedLang = "zh" | "en";
@@ -59,8 +61,8 @@ export function useAppName(): string {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    zh: { translation: { ...zh, onboarding: onboardingZh, locker: lockerZh } },
-    en: { translation: { ...en, onboarding: onboardingEn, locker: lockerEn } },
+    zh: { translation: { ...zh, onboarding: onboardingZh, locker: lockerZh, githubAuth: githubAuthZh } },
+    en: { translation: { ...en, onboarding: onboardingEn, locker: lockerEn, githubAuth: githubAuthEn } },
   },
   lng: resolveLang(peekSavedLocale()),
   fallbackLng: "zh",

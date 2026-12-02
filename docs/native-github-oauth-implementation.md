@@ -1,0 +1,90 @@
+# 原生 GitHub OAuth 实施记录
+
+- 专项分支：`feat/native-github-oauth`。
+- 分支基线：`dev` / `0eb3fa78ffd51e619f3a2a0751dd27dcaad3eb00`。
+- 依据：[开发与实现评审](原生GitHub-OAuth开发与实现评审.md)。评审基于 main；已核对相关 OAuth 接入代码与 dev 一致，main 的 gh 设备码修复不作为本专项前置变更。
+- 范围：应用内账号连接、组织查询/导入、公钥上传；gh 独立登录。
+- 用户验收门槛：专项完成并经用户最终验收通过后，才可合入 dev；当前未合并。
+- 配置依赖：用户尚未创建 OAuth App，已提供[创建与配置指引](GitHub-OAuth-App创建与配置指引.md)。真实授权与刷新验收等待专用测试 Client ID。
+
+## 实现状态
+
+| 批次 | 状态 | 交付与边界 |
+| --- | --- | --- |
+| O0 协议/平台存储验证 | 部分完成 | 固定 OAuth App Device Flow、scope、版本与原生存储后端；真实 GitHub 响应与三平台运行验收待完成 |
+| O1 连接内核与恢复 | 已实现，自动化回归通过 | 会话取消、账号确认、完整凭据对替换、刷新保存重试、索引恢复、断开和清理 |
+| O2 登录界面 | 已实现，模拟回归通过 | 中英文设备码/倒计时、账号确认、配置缺失、失败恢复、绑定和断开 |
+| O3 组织/公钥业务接入 | 已实现，模拟回归通过 | OAuth/PAT 显式选择、组织分页保留手工输入、公钥指纹/标题确认、未知上传结果核对 |
+| O4 三平台与用户验收 | 待验收 | 需要测试 Client ID、真实测试账号、目标系统与签名候选包；不得据模拟结果合入 dev |
+
+评审文档保留实现前结论；本记录说明当前实现和证据，二者的时间范围不同。复制到本分支的 gh/macOS 报告仅作评审依据，没有引入另一专项的业务修复。
+
+## 实现决策
+
+- 原生 Rust 管理登录与 GitHub API 请求。前端只接收设备展示码、实际账号、能力和状态；token、refresh token、device_code 不进入 IPC、身份草稿、普通配置或云同步。
+- 固定 GitHub 官方 HTTPS 端点，禁止重定向和任意分页地址。申请 `read:org write:public_key offline_access`，REST 版本固定为 `2026-03-10`。使用既有有效应用代理和 TLS 校验。
+- 协议采用 reqwest 的可测试单步请求，由管理器负责服务端 interval、slow_down、有限退避、总截止时间和取消。没有引入第二套自动轮询/自动重试引擎，避免未知刷新结果被再次消费。
+- 构建变量 `GKM_GITHUB_OAUTH_CLIENT_ID` 控制本构建是否具备原生登录配置。值是公开标识；不提供 Client secret 字段，不借用 gh 的 Client ID。未配置时仍可查看、断开本机构建识别到的旧连接。
+- 同一 Client ID 和稳定 GitHub 用户 ID 只对应一条本机连接，可显式绑定多个工作空间；账号改名不创建新主体。恢复索引后连接默认为未绑定，必须由用户选择工作空间。
+- 连接索引位于 `<本机配置根>/github-oauth/index.json`。独占文件锁阻止两个进程同时消费刷新令牌；schema 不兼容、损坏或读写失败均保留原文件并报告错误。
+- 系统凭据条目独立使用 `com.jeck.gitkeymaster.github-oauth.v1` 命名空间，与生物识别 KEK 和 gh 隔离。先持久化非秘密意图，再写入/读回完整凭据对，最后激活索引；旧版本凭据进入清理队列。
+- 刷新前持久化意图。响应丢失时要求重连，不再次使用可能已被消费的旧 refresh token。已收到新凭据但保存失败时，仅在当前解锁会话内暂存两分钟，用户点击“验证连接”可重试保存同一对凭据；定时器、锁定、切换或断开均清理该暂存。待保存连接不能被选入新身份。
+- 所有 OAuth 操作检查主窗口、解锁状态、工作空间及 session epoch。现有提升 epoch 的位置接入统一失效 hook；等待网络/系统凭据服务时不占用保险库互斥锁。清空前先校验既有确认与密码/恢复密钥，再清理本应用 OAuth 凭据；清理失败时不删除工作空间。
+- 公钥 POST 前持久化 operation ID。超时/断线后核对同一账号的公钥列表；更换 operation ID 也不能绕过未知结果。用户明确再次上传时必须带上前一未决操作 ID。取消或锁定不承诺撤回已发出的远端写入，也不自动删除远端公钥。
+- 本地断开与 GitHub 撤销授权分开说明。凭据删除失败保留“已停用、待清理”状态；不冒充远端授权已撤销。
+
+## 依赖与平台边界
+
+| 组件 | 固定选择 | 当前证据 |
+| --- | --- | --- |
+| 通用凭据接口 | `keyring-core = 1.1.0` | 生产代码显式实例化后端，无 mock/文件回退 |
+| Windows | `windows-native-keyring-store = 1.1.0`，Local 持久化 | 隔离测试 service 的写入、读回、替换、枚举、删除及 Local 属性断言通过 |
+| macOS | `apple-native-keyring-store = 1.0.3`，`keychain` | 实际生产适配器通过 aarch64-apple-darwin 类型检查；未运行 Keychain/签名升级验收 |
+| Linux | `dbus-secret-service-keyring-store = 1.1.0`，`crypto-rust`、`vendored` | 已接入 Secret Service；尚无可用 Linux 桌面构建/运行证据 |
+| Rust | 最低声明 `1.88` | 本机实际工具链 `1.99.1`；没有据此宣称已在最低工具链运行 |
+
+跨平台检查入口为 [oauth-platform-check](../tools/oauth-platform-check/README.md)，它通过路径引用实际生产适配器。macOS 的 check 不包含完整 Tauri 包、系统 API 运行、签名、升级或最低 OS 验收。现有 WSL 环境没有 Rust/pkg-config，未安装软件改变该共享环境；Linux 验收继续待补。
+
+发布前仍需对照另一专项最终的 macOS 配置根、锁屏/休眠和签名方案联调。当前无 Client ID 的构建不会启用真实原生登录；不得把本记录当作三平台发布批准。
+
+## 验证记录
+
+本节均为专用临时目录、合成测试服务器或随机测试凭据命名空间。没有授权真实 GitHub 账号、上传真实公钥、修改 gh 登录、注入用户 SSH agent 或使用用户保险库进行测试。
+
+| 检查 | 命令/证据 | 结果 |
+| --- | --- | --- |
+| 前端生产构建 | `cd app && npm run build`；[日志](evidence/native-github-oauth/frontend-build.log) | 通过；有既有大 bundle/动态导入提示 |
+| 前端单元测试 | `npm run test:unit`；[日志](evidence/native-github-oauth/frontend-unit.log) | 181 通过，0 失败 |
+| 前端 lint | `npm run lint`；新增/修改 OAuth 文件单独检查 | 命令通过；仓库其他文件仍有警告，OAuth 文件定向检查无警告 |
+| OAuth Rust 测试 | `cargo test github_auth --lib --no-fail-fast`；[日志](evidence/native-github-oauth/oauth-unit.log) | 最终版本 29 通过、0 失败、1 项原生交互测试默认跳过 |
+| 全部 Rust 库测试 | `cargo test --lib --no-fail-fast -- --test-threads=2`；[日志](evidence/native-github-oauth/rust-unit.log) | 535 通过、0 失败、2 跳过；包含保险库、恢复、迁移、同步等回归 |
+| Windows 系统凭据库 | `cargo test github_auth::secure_store::tests::native_store_roundtrip_search_delete --lib -- --ignored --exact`；[日志](evidence/native-github-oauth/windows-credential-store.log) | 显式执行 1 通过；包含真实后端 Local 属性断言 |
+| macOS 适配器编译 | `cargo check --manifest-path tools/oauth-platform-check/Cargo.toml --target aarch64-apple-darwin`；[日志](evidence/native-github-oauth/macos-adapter-check.log) | 通过，仅类型检查 |
+| 真实 React 组件浏览器测试 | `node scripts/test-github-oauth-ui.cjs`；[结果](evidence/native-github-oauth/ui-results.json) | 10 场景通过；合成 IPC，中英文，980/390 px |
+
+完整 Rust 回归在最后一处 OAuth 恢复主体去重调整前完成；该调整之后已重跑全部 OAuth 测试，新增去重场景也通过。完整套件默认跳过的两项是系统凭据库和 SSH agent 原生测试：前者随后单独通过，后者本专项未执行。保留全部结果的范围，不将不同快照的通过数相加为同一次运行结果。
+
+OAuth 自动化覆盖：明确账号确认后持久化；重连选错账号/取消不替换旧连接；保存竞态与锁定；并发调用只刷新一次；丢失刷新响应不重试；已签发凭据保存失败后只重试保存；待保存凭据超时/锁定清除；删除失败保留停用状态；索引丢失后的未绑定恢复；同主体恢复去重；上传未知结果去重与明确重试；分页地址和重定向约束；设备码总截止时间；清空后旧句柄不能重新写入凭据；合成秘密不出现在公共 DTO 或索引。
+
+浏览器场景覆盖：中英文连接/取消/确认/断开，Client ID 缺失时禁用，系统保存失败的本地化错误且不切 PAT/gh，恢复后明确绑定与清理确认，待保存连接不能选择，公钥确认/未知结果核对，组织分页保留手工归属。截图已检查窄屏可读性；[公钥页](evidence/native-github-oauth/identity-public-key.png)、[组织导入页](evidence/native-github-oauth/identity-organizations.png)。
+
+模拟服务器证明协议处理和应用行为，不证明 GitHub 当前实际授予 scope、组织 SSO 策略、真实刷新轮换、TLS/企业代理兼容或跨平台系统凭据行为。普通日志/DTO canary 检查也不等于进程崩溃转储、操作系统交换区或第三方 HTTP/TLS 临时缓冲区清零验证。
+
+## 用户验收与合入条件
+
+1. 按[创建指引](GitHub-OAuth-App创建与配置指引.md)注册专用测试 OAuth App，启用 Device Flow；提供公开 Client ID，不提供 secret/PAT/token。
+2. 使用该 ID 重新构建原生端，在专用测试工作空间完成真实账号确认、重启恢复、组织分页和 SSH 公钥上传；核对账号、标题、指纹与 GitHub 实际结果。
+3. 验证选错账号、拒绝授权、码过期、断网/代理失败、锁定/切换、刷新响应丢失和凭据服务拒绝。组织受 SSO/OAuth App 策略限制时应显示实际限制；不自行扩权。
+4. 检查原 PAT/GitLab/Gitee/SSH 业务与 gh 原有账号。自动化只证明新增路径未调用 PAT/gh；真实原有账号回归仍需专用环境验收。
+5. 在准备宣称支持的平台上补齐系统凭据库、完整构建、签名候选包、重启/升级与清空测试。macOS/Linux 不以 Windows 模拟结果代替验收。
+6. 用户明确最终验收通过后，再核对最新 dev 与相邻专项接点、解决冲突并回归，最后合入 dev。当前不推送、不合并、不发布。
+
+## 失败恢复与降级
+
+- “保存待重试”：保持当前工作空间解锁，两分钟内点击“验证连接”。锁定/超时后若没有可恢复的已保存记录，需要重新授权。
+- “清理待完成”：连接已停用；修复/解锁系统凭据服务后重试清理。不能将此状态当作 token 已删除。
+- 索引丢失：先“查找并恢复本机连接”，核对账号后选择工作空间。清理无引用凭据需额外确认，恢复前不要直接清理。
+- 索引损坏或 schema 更新：保留原文件，先排查与备份，不自动初始化空索引。
+- 回退未集成 OAuth 的版本前，可在本版本中断开本机连接；旧版本或普通卸载不保证删除系统凭据。需要远端撤销时，由用户到 GitHub Authorized OAuth Apps 操作；不导出 OAuth token 冒充 PAT。
+
+未取得用户最终验收不得合并 dev。

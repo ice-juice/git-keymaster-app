@@ -267,7 +267,7 @@ fn activate_copy(state: &AppState, pending: &Pending, token: &str, confirmation:
         next.workspace_path = Some(pending.path.display().to_string());
         save_config(&next)?;
         if let Some(old) = current.as_mut() { old.lock(); }
-        state.session_epoch.fetch_add(1, Ordering::SeqCst);
+        state.advance_session_epoch();
         *current = Some(target); *cfg = next;
         Ok(())
     })
@@ -367,7 +367,7 @@ mod tests {
         std::fs::write(&source_blob, b"synthetic source change").unwrap();
         assert!(activate_copy(&state, &pending, &pending.token, &recovery_key, |_| panic!("changed source attachment must not commit")).is_err());
         std::fs::remove_file(&source_blob).unwrap();
-        state.session_epoch.fetch_add(1, Ordering::SeqCst);
+        state.advance_session_epoch();
         assert!(activate_copy(&state, &pending, &pending.token, &recovery_key, |_| panic!("stale session must not commit")).is_err());
         pending.source_epoch = state.session_epoch.load(Ordering::SeqCst);
         let mut updated = secrets.clone(); updated.github_pat = Some("newer-unsynced-token".into());

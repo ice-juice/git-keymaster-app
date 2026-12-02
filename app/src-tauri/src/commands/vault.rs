@@ -218,9 +218,7 @@ pub fn vault_init(
         if state.reset_busy.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(AppError::Busy);
         }
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
         if let Some(old) = current.as_mut() {
             old.lock();
         }
@@ -261,9 +259,7 @@ pub(crate) fn adopt_unlocked_vault(
         if state.reset_busy.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(AppError::Busy);
         }
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
         if let Some(old) = current.as_mut() {
             old.lock();
         }
@@ -287,9 +283,7 @@ pub(crate) fn ensure_loaded(state: &AppState) -> Result<()> {
     let path = cfg_path.ok_or(AppError::NotInitialized)?;
     let mut vault = recover_lock(&state.vault);
     if vault.is_none() {
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
         *vault = Some(Vault::load(&PathBuf::from(path))?);
     }
     Ok(())
@@ -343,9 +337,7 @@ pub fn vault_unlock(app: AppHandle, state: State<'_, AppState>, password: String
                 {
                     return Err(AppError::Locked);
                 }
-                state
-                    .session_epoch
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                state.advance_session_epoch();
                 v.install_master_key(mk);
             }
             finish_unlock(&app, &state);
@@ -373,9 +365,7 @@ pub fn vault_unlock_recovery(
         return Err(AppError::Busy);
     }
     v.unlock_with_recovery(&recovery_key)?;
-    state
-        .session_epoch
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    state.advance_session_epoch();
     drop(vault);
     finish_unlock(&app, &state);
     Ok(())
@@ -418,9 +408,7 @@ pub fn vault_unlock_biometric(app: AppHandle, state: State<'_, AppState>) -> Res
                 {
                     return Err(AppError::Locked);
                 }
-                state
-                    .session_epoch
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                state.advance_session_epoch();
                 v.install_master_key(mk);
             }
             // 身份库校验会解密整份 identities.enc。放在保险库锁外面，避免和状态查询、
@@ -451,9 +439,7 @@ pub fn vault_lock(state: State<AppState>) {
 pub fn lock_in_memory(state: &AppState) {
     {
         let mut current = recover_lock(&state.vault);
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
         if let Some(v) = current.as_mut() {
             v.lock();
         }
@@ -531,9 +517,7 @@ pub fn try_grace_unlock_silent(state: &AppState) -> bool {
         {
             return false;
         }
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
         v.install_master_key(MasterKey::from_bytes(*mk));
     }
     if confirm_installed_key(state).is_err() {
@@ -552,9 +536,7 @@ fn confirm_installed_key(state: &AppState) -> Result<()> {
             .as_mut()
             .filter(|v| v.same_session(&snap))
         {
-            state
-                .session_epoch
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            state.advance_session_epoch();
             v.lock();
         }
         crate::store::invalidate_plaintext_cache();
@@ -602,9 +584,7 @@ pub fn change_password(
     let mut vault = recover_lock(&state.vault);
     let v = vault.as_mut().ok_or(AppError::NotInitialized)?;
     v.change_password(&old_password, &new_password)?;
-    state
-        .session_epoch
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    state.advance_session_epoch();
     *recover_lock(&state.pending_recovery) = None;
     crate::commands::clear_reveal_grace(&state);
     drop(vault);
@@ -632,9 +612,7 @@ pub fn reset_access_password_with_recovery(
             return Err(AppError::Busy);
         }
         vault.reset_password_with_recovery(&recovery_key, &new_password, target)?;
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
         *recover_lock(&state.pending_recovery) = None;
         crate::commands::clear_reveal_grace(&state);
         crate::util::audit(vault.root(), "使用恢复密钥重设访问密码");
@@ -1103,9 +1081,7 @@ pub fn factory_reset(
     let _reset_guard = ResetGuard(&state.reset_busy);
     {
         let _current = recover_lock(&state.vault);
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
     }
 
     let access_password = access_password.map(zeroize::Zeroizing::new);
@@ -1138,6 +1114,11 @@ pub fn factory_reset(
     };
     // Stop new secret operations before removing their workspace, not only at
     // the end; in-flight work observes the session change and fails closed.
+    // OAuth entries live outside the workspace; deleting files alone is not
+    // sufficient. On failure abort before wiping the vault and retain recovery.
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    state.github_auth.reset_credentials(&crate::identity::app_config_dir())
+        .map_err(|e| AppError::Other(format!("GitHub 连接凭据尚未清理，已保留工作空间：{}", e.message)))?;
     lock_in_memory(&state);
     let mut steps = Vec::new();
 
@@ -1185,9 +1166,7 @@ pub fn factory_reset(
 
     {
         let mut current = recover_lock(&state.vault);
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.advance_session_epoch();
         *current = None;
     }
     crate::sync::scheduler::clear_sync_key(&state);

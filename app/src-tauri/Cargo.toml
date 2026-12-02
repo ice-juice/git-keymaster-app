@@ -6,7 +6,7 @@ authors = ["Jeck"]
 license = ""
 repository = "https://github.com/ice-juice/git-keymaster-app"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -51,6 +51,9 @@ tauri-plugin-dialog = "2.7.3"
 tauri-plugin-process = "2"
 url = "2"
 semver = "1"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
+fs2 = "0.4.3"
+keyring-core = "=1.1.0"
 # 安卓侧载也要先验安装包 minisign；不能只挂在桌面 updater 插件上。
 minisign-verify = "0.2"
 
@@ -79,6 +82,7 @@ updater-reqwest = { package = "reqwest", version = "0.13", default-features = fa
 xcap = "0.9"
 
 [target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "=1.1.0"
 webview2-com = "0.38"
 winreg = "0.55"
 windows-sys = { version = "0.59", features = [
@@ -114,12 +118,16 @@ objc2-local-authentication = { version = "0.3.2", default-features = false, feat
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
 security-framework = "3"
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3.2", features = ["NSData", "NSError", "NSString"] }
 
 # 原生文件选择器只给非 Windows 的桌面平台；移动端走 tauri-plugin-dialog / SAF。
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus-secret-service-keyring-store = { version = "=1.1.0", features = ["crypto-rust", "vendored"] }
+
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rfd = "0.15"
 

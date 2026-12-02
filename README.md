@@ -322,7 +322,7 @@ xattr -dr com.apple.quarantine /Applications/御钥师.app
 ## 从源码运行
 
 - 操作系统：Windows 10/11、macOS 12+、主流 Linux（打包以 CI 矩阵为准）
-- Node.js >= 20、Rust >= 1.77.2
+- Node.js >= 20、Rust >= 1.88（原生 OAuth 系统凭据库驱动要求）
 - Windows 还需 Visual Studio C++ 桌面生成工具
 
 ```bash
@@ -331,6 +331,8 @@ cd git-keymaster-app/app
 npm install
 npm run tauri dev
 ```
+
+原生 GitHub 连接使用项目自己的 OAuth App。开发者先按 [创建与配置指引](docs/GitHub-OAuth-App创建与配置指引.md) 启用 Device Flow，并在构建前设置公开的 `GKM_GITHUB_OAUTH_CLIENT_ID`；无需 Client secret。未配置的构建保留原 PAT/gh 入口，原生连接显示未配置。当前专项的实现和验收范围见 [实施记录](docs/native-github-oauth-implementation.md)。
 
 ```bash
 cd src-tauri
