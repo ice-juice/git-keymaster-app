@@ -20,9 +20,10 @@ import { TotpPage } from "./pages/Totp";
 import { AccountsPage } from "./pages/Accounts";
 import { FilesPage } from "./pages/Files";
 import { NotesPage } from "./pages/Notes";
+import { ToolsPage } from "./pages/Tools";
 import { NoteMobileEditorPreview } from "./pages/NoteMobileEditor.preview";
 import { CloseConfirmHost } from "./ui/CloseConfirm";
-import { ToastHost } from "./ui/Toast";
+import { showAppToast, ToastHost } from "./ui/Toast";
 import UnlockAnimation from "./ui/UnlockAnimation";
 import { MobileShell } from "./ui/MobileShell";
 import { CommandPalette } from "./ui/CommandPalette";
@@ -32,8 +33,6 @@ import { startNetworkGuard } from "./shared/networkGuard";
 import { startActivityHeartbeat } from "./shared/activityHeartbeat";
 import { clearAllDrafts } from "./shared/noteDrafts";
 import { useScreenCaptureGuard } from "./shared/hooks/useScreenCaptureGuard";
-import { useImeInset } from "./shared/hooks/useImeInset";
-import { useSafeAreaInset } from "./shared/hooks/useSafeAreaInset";
 import { useClipboardCloneHint } from "./shared/hooks/useClipboardCloneHint";
 import { ClipboardCloneHint } from "./ui/ClipboardCloneHint";
 
@@ -68,8 +67,10 @@ export default function App() {
   const {
     status,
     loading,
+    statusError,
     refresh,
     setWritesLock,
+    bumpData,
     playUnlockAnim,
     animPreviewStyle,
     unlockAnimStyle,
@@ -78,9 +79,7 @@ export default function App() {
   } = useApp();
 
   const compact = useIsCompact();
-  useImeInset(compact);
-  useSafeAreaInset(compact);
-  const privacyCover = useScreenCaptureGuard();
+  const { cover: privacyCover, shotNotice, dismissShotNotice } = useScreenCaptureGuard();
   // 本机 Git / SSH 工具链相关页面在移动端没有消费者，连路由都不注册，
   // 避免深链接或历史记录把用户带到一个必然报错的页面。
   // 平台标记（<html data-platform>）已由 main.tsx 在首帧前写好，这里无需再动。
@@ -178,6 +177,31 @@ export default function App() {
   }, [refresh, setWritesLock]);
 
   useEffect(() => {
+    let unlistenData: (() => void) | undefined;
+    let unlistenSync: (() => void) | undefined;
+    listen("vault-data-changed", () => {
+      bumpData();
+    })
+      .then((fn) => {
+        unlistenData = fn;
+      })
+      .catch(() => {});
+    listen<{ ok?: boolean; trigger?: string }>("cloud-auto-sync", (ev) => {
+      if (ev.payload?.ok === false && ev.payload?.trigger === "startup") {
+        showAppToast(t("startup.syncFailed"), { dismissible: true });
+      }
+    })
+      .then((fn) => {
+        unlistenSync = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlistenData?.();
+      unlistenSync?.();
+    };
+  }, [bumpData, t]);
+
+  useEffect(() => {
     let unlisten: (() => void) | undefined;
     listen("window-restored", async () => {
       try {
@@ -186,6 +210,11 @@ export default function App() {
         /* 免验证未开启或已过期，走解锁页 */
       }
       await refresh();
+      try {
+        await api.runAutoSyncNow();
+      } catch {
+        /* 补一次周期同步失败不打断恢复 */
+      }
     })
       .then((fn) => {
         unlisten = fn;
@@ -209,7 +238,16 @@ export default function App() {
         <div className="muted">{t("common.loading")}</div>
       </div>
     );
-  } else if (!status?.initialized) {
+  } else if (statusError || !status) {
+    screen = (
+      <div className="center-stage">
+        <div className="muted">{t("common.statusLoadFailed")}</div>
+        <button type="button" className="btn primary" onClick={() => void refresh()}>
+          {t("common.refresh")}
+        </button>
+      </div>
+    );
+  } else if (!status.initialized) {
     screen = <InitWizard />;
   } else if (!status.unlocked) {
     screen = <Unlock />;
@@ -231,6 +269,7 @@ export default function App() {
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/files" element={<FilesPage />} />
             <Route path="/notes" element={<NotesPage />} />
+            {!compact && <Route path="/tools/*" element={<ToolsPage />} />}
             <Route path="/sync" element={<SyncPage />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -251,6 +290,18 @@ export default function App() {
       </div>
       {unlockOverlay}
       {privacyCover && <div className="privacy-cover" aria-hidden="true" />}
+      {shotNotice && (
+        <div className="wizard-overlay screenshot-notice-overlay" role="alertdialog" aria-modal="true">
+          <div className="dialog-card card screenshot-notice-card">
+            <div className="card-body screenshot-notice-body">{shotNotice}</div>
+            <div className="card-foot">
+              <button type="button" className="btn primary" onClick={dismissShotNotice}>
+                {t("common.gotIt")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@
 
 use crate::app_config;
 use crate::clipboard;
-use crate::commands::{ensure_writes_allowed, recover_lock, AppState};
+use crate::commands::{ensure_reveal_authorized, ensure_writes_allowed, recover_lock, AppState};
 use crate::error::{AppError, Result};
 use crate::icons::{self, BuiltinIconInfo, CustomIconInfo};
 use crate::store;
@@ -34,9 +34,8 @@ pub fn clipboard_write(
 
     #[cfg(target_os = "android")]
     {
-        let outcome = clipboard::write_android(&app, &text);
+        let outcome = clipboard::write_android(&app, &text, secret.unwrap_or(false), clear_seconds);
         text.zeroize();
-        let _ = (secret, clear_seconds);
         let outcome = outcome.map_err(clipboard_err)?;
         return Ok(ClipboardWriteResult {
             excluded: outcome.excluded,
@@ -100,16 +99,41 @@ pub struct RevealSettings {
     pub reveal_grace_minutes: u32,
     pub clipboard_clear_seconds: u32,
     pub account_history_limit: u32,
+    /// 当前会话是否还在免密查看窗口内。
+    pub reveal_grace_active: bool,
+    /// 免密窗口剩余秒数。不在窗口内为 0。
+    pub reveal_grace_remaining_secs: u64,
+}
+
+fn reveal_grace_remaining_secs(state: &AppState) -> u64 {
+    let until = *recover_lock(&state.reveal_grace);
+    let Some(until) = until else {
+        return 0;
+    };
+    let now = std::time::Instant::now();
+    if now >= until {
+        return 0;
+    }
+    until.saturating_duration_since(now).as_secs()
 }
 
 #[tauri::command]
 pub fn get_reveal_settings(state: State<AppState>) -> RevealSettings {
     let cfg = recover_lock(&state.config);
+    let remaining = reveal_grace_remaining_secs(&state);
     RevealSettings {
         reveal_grace_minutes: cfg.reveal_grace_minutes,
         clipboard_clear_seconds: cfg.clipboard_clear_seconds,
         account_history_limit: cfg.account_history_limit,
+        reveal_grace_active: remaining > 0,
+        reveal_grace_remaining_secs: remaining,
     }
+}
+
+/// 打开已有条目编辑前的确认。与查看密码相同：免密窗口内直接通过，否则要求密码。
+#[tauri::command]
+pub fn confirm_edit_auth(state: State<AppState>, password: Option<String>) -> Result<()> {
+    ensure_reveal_authorized(&state, password.as_deref())
 }
 
 #[tauri::command]
@@ -161,14 +185,14 @@ pub fn icon_list_builtin() -> Vec<BuiltinIconInfo> {
 }
 
 #[tauri::command]
-pub fn icon_upload_custom(state: State<AppState>, file_path: String) -> Result<CustomIconInfo> {
+pub fn icon_upload_custom(app: AppHandle, state: State<AppState>, file_path: String) -> Result<CustomIconInfo> {
     ensure_writes_allowed(&state)?;
     let vault = recover_lock(&state.vault);
     let v = vault.as_ref().ok_or(AppError::Locked)?;
     if !v.is_unlocked() {
         return Err(AppError::Locked);
     }
-    let bytes = std::fs::read(&file_path)?;
+    let bytes = crate::content_file::read_picked_bytes(&app, &file_path)?;
     icons::process_and_store(v, &bytes)
 }
 

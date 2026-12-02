@@ -1,9 +1,7 @@
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect, type KeyboardEvent } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   ChevronLeft,
-  Eye,
-  EyeOff,
   Globe,
   KeyRound,
   Layers,
@@ -12,21 +10,32 @@ import {
   Shield,
   Tag,
   Trash2,
-  Upload,
   User,
   Check,
+  Eye,
+  EyeOff,
   FileText,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { api } from "../lib/ipc";
-import { detectAccountSource, resolvePlatformBrand, suggestIcon } from "../lib/accountInput";
+import { api, errMessage } from "../lib/ipc";
+import { rememberCustomIcon } from "../lib/secretsUi";
+import { detectAccountSource, platformFamily, resolvePlatformBrand, suggestIcon } from "../lib/accountInput";
 import { Badge } from "../ui/common";
 import { IconMark } from "../ui/IconMark";
 import { GroupPicker } from "../ui/GroupPicker";
+import { OptionSelect } from "../ui/OptionSelect";
 import { type AccountsModel } from "../shared/hooks/useAccountsModel";
+import { appendAccountTags, tagsForPlatform } from "../shared/accountList";
+import { AccountTagSuggestions } from "./Accounts.shared";
+import { AccountTag } from "../ui/AccountTag";
 import { useOverlayBack } from "../shared/mobileBack";
 import { AccountExtraFields } from "../ui/AccountExtraFields";
+import { AccountImages } from "../ui/AccountImages";
+import { BuiltinIconSelect } from "../ui/BuiltinIconSelect";
+import { IconUploadStack } from "../ui/IconColorPicker";
 import { PasswordGenerateControls } from "../ui/PasswordGenerate";
+import { colorIconRef, parseIconColor } from "../shared/iconColor";
+import { findBuiltinAccount, platformEntryMode } from "../shared/iconAliases";
 
 export function AccountMobileEditor({
   m,
@@ -40,9 +49,11 @@ export function AccountMobileEditor({
 
   useOverlayBack(!!value, onClose);
 
-  const [showPw, setShowPw] = useState(false);
   const [platformMsg, setPlatformMsg] = useState("");
+  const [platformMode, setPlatformMode] = useState<"builtin" | "custom">("builtin");
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [pwVisible, setPwVisible] = useState(false);
+  const platformSync = useRef("");
   const suggestRef = useRef<HTMLDivElement>(null);
 
   const isEditing = !!value?.id;
@@ -89,6 +100,18 @@ export function AccountMobileEditor({
   }, [value?.platform, existingPlatforms, existingRecords, m.builtins]);
 
   useEffect(() => {
+    setPwVisible(false);
+  }, [value?.id]);
+
+  useEffect(() => {
+    if (!value || m.builtins.length === 0) return;
+    const key = value.id || "new";
+    if (platformSync.current === key) return;
+    platformSync.current = key;
+    setPlatformMode(platformEntryMode(m.builtins, value.platform, value.icon));
+  }, [value, m.builtins]);
+
+  useEffect(() => {
     if (!suggestOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (suggestRef.current && !suggestRef.current.contains(e.target as Node)) {
@@ -106,6 +129,7 @@ export function AccountMobileEditor({
     const d = detectAccountSource(raw, m.builtins);
     const brand = resolvePlatformBrand(d.platform || raw, d.icon, existingRecords, m.builtins);
     const keepCustom = value.icon?.startsWith("custom:");
+    const keptColor = parseIconColor(value.icon);
     const hasSibling = existingRecords.some(
       (e) => e.platform.trim().toLowerCase() === (brand.platform || raw).trim().toLowerCase(),
     );
@@ -123,11 +147,61 @@ export function AccountMobileEditor({
               : t("accounts.detectName"),
     );
 
+    const matched = findBuiltinAccount(m.builtins, brand.platform || raw, keepCustom ? undefined : brand.icon);
+    if (matched) setPlatformMode("builtin");
     m.setEditor({
       ...value,
-      platform: brand.platform || raw,
+      platform: matched ? matched.name : (brand.platform || raw),
       url: d.url || value.url,
-      icon: keepCustom ? value.icon : brand.icon || value.icon,
+      icon: keepCustom
+        ? value.icon
+        : matched
+          ? `builtin:${matched.id}`
+          : brand.icon || (keptColor ? colorIconRef(keptColor) : undefined),
+    });
+  }
+
+  function chooseBuiltinPlatform() {
+    if (!value) return;
+    setPlatformMode("builtin");
+    const hit = findBuiltinAccount(m.builtins, value.platform, value.icon);
+    if (!hit) {
+      m.setEditor({
+        ...value,
+        platform: "",
+        icon: value.icon?.startsWith("custom:") ? value.icon : undefined,
+      });
+      return;
+    }
+    m.setEditor({
+      ...value,
+      platform: hit.name,
+      icon: value.icon?.startsWith("custom:") ? value.icon : `builtin:${hit.id}`,
+    });
+  }
+
+  function chooseCustomPlatform() {
+    if (!value) return;
+    setPlatformMode("custom");
+    if (value.icon?.startsWith("builtin:")) m.setEditor({ ...value, icon: undefined });
+  }
+
+  function chooseListedBuiltin(next: string) {
+    if (!value) return;
+    if (!next) {
+      m.setEditor({
+        ...value,
+        platform: "",
+        icon: value.icon?.startsWith("custom:") ? value.icon : undefined,
+      });
+      return;
+    }
+    const hit = m.builtins.find((item) => `builtin:${item.id}` === next);
+    if (!hit) return;
+    m.setEditor({
+      ...value,
+      platform: hit.name,
+      icon: value.icon?.startsWith("custom:") ? value.icon : next,
     });
   }
 
@@ -149,20 +223,26 @@ export function AccountMobileEditor({
 
   async function pickIcon() {
     if (!value) return;
-    const path = await open({
-      filters: [{ name: t("common.imageFilter"), extensions: ["png", "jpg", "jpeg", "webp", "ico", "bmp"] }],
-    });
-    if (typeof path !== "string") return;
-    const info = await api.iconUploadCustom(path);
-    m.setEditor({ ...value, icon: info.iconRef });
+    try {
+      const path = await open({
+        filters: [{ name: t("common.imageFilter"), extensions: ["png", "jpg", "jpeg", "webp", "ico", "bmp"] }],
+      });
+      if (typeof path !== "string") return;
+      const info = await api.iconUploadCustom(path);
+      rememberCustomIcon(info.iconRef, info.dataUrl);
+      m.setEditor({ ...value, icon: info.iconRef });
+    } catch (e) {
+      m.setErr(errMessage(e) || t("accounts.iconUploadFailed"));
+    }
   }
 
+  const pickedBuiltin = findBuiltinAccount(m.builtins, value.platform, value.icon);
   const canSave =
     !m.writesLocked &&
     !m.busy &&
     !!value.platform?.trim() &&
     !!value.username?.trim() &&
-    (isEditing ? (value.hasPassword !== false || !!value.password?.trim()) : !!value.password?.trim());
+    (isEditing ? (value.hasPassword !== false || !!value.password) : !!value.password);
 
   return (
     <div className="m-subpage-stage">
@@ -182,85 +262,126 @@ export function AccountMobileEditor({
           {isEditing ? t("accounts.editTitle") : t("accounts.addTitle")}
         </h1>
 
-        <button
-          type="button"
-          className="m-subpage-nav-save"
-          disabled={!canSave}
-          onClick={() => void m.saveEditor()}
-        >
-          <Check size={15} />
-          <span>{m.busy ? t("accounts.saving") : t("common.save")}</span>
-        </button>
+        <div className="m-subpage-nav-actions">
+          {isEditing ? (
+            <button
+              type="button"
+              className="m-subpage-nav-delete"
+              aria-label={t("common.delete")}
+              title={t("common.delete")}
+              disabled={m.writesLocked || m.busy}
+              onClick={() => m.deleteEditorAccount()}
+            >
+              <Trash2 size={16} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="m-subpage-nav-save"
+            disabled={!canSave}
+            onClick={() => void m.saveEditor()}
+          >
+            <Check size={15} />
+            <span>{m.busy ? t("accounts.saving") : t("common.save")}</span>
+          </button>
+        </div>
       </header>
 
       {/* 2. 表单主体滚动区 */}
       <main className="m-subpage-content">
-        {/* 卡片 1: 平台与账号信息 */}
+        {/* 卡片 1: 平台 */}
         <section className="m-form-card">
           <div className="m-form-card-title">
             <div className="row" style={{ gap: 6 }}>
               <Shield size={15} style={{ color: "var(--accent)" }} />
-              <span>{t("accounts.platform")} & {t("accounts.username")}</span>
+              <span>{t("accounts.platform")}</span>
             </div>
           </div>
 
           <div className="m-field" ref={suggestRef} style={{ position: "relative" }}>
             <label className="m-field-label">{t("accounts.platform")}</label>
             {isPlatformLocked ? (
-              <div
-                className="row"
-                style={{
-                  gap: 10,
-                  padding: "10px 12px",
-                  background: "var(--gray-soft)",
-                  borderRadius: "12px",
-                  border: "1px solid var(--border)",
-                  alignItems: "center",
-                }}
-              >
-                <IconMark icon={value.icon} builtins={m.builtins} label={value.platform} size={26} />
-                <span style={{ fontWeight: 700, fontSize: "14.5px", flex: 1 }}>{value.platform}</span>
-                <Badge kind="info">{t("accounts.lockedInGroup")}</Badge>
+              <div className="platform-brand is-locked">
+                <IconMark icon={value.icon} builtins={m.builtins} label={value.platform} size={36} />
+                <div className="platform-brand-main">
+                  <span className="platform-brand-name">{value.platform}</span>
+                  <Badge kind="info">{t("accounts.lockedInGroup")}</Badge>
+                </div>
               </div>
             ) : (
-              <>
-                <input
-                  className="input"
-                  autoFocus={!value.platform}
-                  enterKeyHint="next"
-                  autoCapitalize="none"
-                  placeholder={t("accounts.platformPh")}
-                  value={value.platform || ""}
-                  onChange={(e) => {
-                    applyPlatform(e.target.value);
-                    setSuggestOpen(true);
-                  }}
-                  onFocus={() => setSuggestOpen(true)}
+              <div className="platform-brand">
+                <IconUploadStack
+                  icon={value.icon}
+                  builtins={m.builtins}
+                  label={value.platform}
+                  size={44}
+                  onPickColor={(hex) => m.setEditor({ ...value, icon: colorIconRef(hex) })}
+                  onUpload={() => void pickIcon()}
                 />
-                {suggestOpen && candidates.length > 0 && (
-                  <div className="platform-suggest-menu" style={{ width: "100%", zIndex: 30 }}>
-                    {candidates.map((item) => (
-                      <div
-                        key={item.name}
-                        className="platform-suggest-item"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          applyPlatform(item.name);
-                          setSuggestOpen(false);
-                        }}
-                      >
-                        <IconMark icon={item.icon} builtins={m.builtins} label={item.name} size={22} />
-                        <span style={{ fontSize: "13.5px", fontWeight: 600, flex: 1 }}>{item.name}</span>
-                        {item.isExisting && <Badge kind="info">{t("accounts.existing")}</Badge>}
-                      </div>
-                    ))}
+                <div className="platform-brand-main">
+                  <div className="choice-row">
+                    <button type="button" className={"choice" + (platformMode === "builtin" ? " on" : "")} onClick={chooseBuiltinPlatform}>
+                      {t("accounts.platformBuiltin")}
+                    </button>
+                    <button type="button" className={"choice" + (platformMode === "custom" ? " on" : "")} onClick={chooseCustomPlatform}>
+                      {t("accounts.platformCustom")}
+                    </button>
                   </div>
-                )}
-                {platformMsg && <div className="m-field-hint">{platformMsg}</div>}
-              </>
+                  <div className="platform-brand-tools">
+                    {platformMode === "builtin" ? (
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <BuiltinIconSelect
+                          value={pickedBuiltin ? `builtin:${pickedBuiltin.id}` : ""}
+                          builtins={m.builtins}
+                          autoLabel={t("accounts.platformBuiltinPh")}
+                          onChange={chooseListedBuiltin}
+                        />
+                      </div>
+                    ) : (
+                      <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
+                        <input
+                          className="input"
+                          autoFocus={!value.platform}
+                          enterKeyHint="next"
+                          autoCapitalize="none"
+                          placeholder={t("accounts.platformPh")}
+                          value={value.platform || ""}
+                          onChange={(e) => {
+                            applyPlatform(e.target.value);
+                            setSuggestOpen(true);
+                          }}
+                          onFocus={() => setSuggestOpen(true)}
+                        />
+                        {suggestOpen && candidates.length > 0 && (
+                          <div className="platform-suggest-menu" style={{ width: "100%", zIndex: 30 }}>
+                            {candidates.map((item) => (
+                              <div
+                                key={item.name}
+                                className="platform-suggest-item"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  applyPlatform(item.name);
+                                  setSuggestOpen(false);
+                                }}
+                              >
+                                <IconMark icon={item.icon} builtins={m.builtins} label={item.name} size={22} />
+                                <span style={{ fontSize: "13.5px", fontWeight: 600, flex: 1 }}>{item.name}</span>
+                                {item.isExisting && <Badge kind="info">{t("accounts.existing")}</Badge>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {platformMsg && <div className="m-field-hint">{platformMsg}</div>}
+                </div>
+              </div>
             )}
           </div>
+        </section>
 
+        <section className="m-form-card">
           <div className="m-field">
             <label className="m-field-label">
               <span className="row" style={{ gap: 4 }}>
@@ -280,56 +401,21 @@ export function AccountMobileEditor({
             />
           </div>
 
-          {!isPlatformLocked && (
-            <div className="m-field">
-              <label className="m-field-label">{t("accounts.icon")}</label>
-              <div className="row" style={{ gap: 8, alignItems: "center" }}>
-                <IconMark icon={value.icon} builtins={m.builtins} label={value.platform} size={38} />
-                <select
-                  className="input"
-                  style={{ flex: 1 }}
-                  value={value.icon?.startsWith("builtin:") ? value.icon : ""}
-                  onChange={(e) => m.setEditor({ ...value, icon: e.target.value || undefined })}
-                >
-                  <option value="">{t("accounts.iconAutoByPlatform")}</option>
-                  {m.builtins.map((b) => (
-                    <option key={b.id} value={`builtin:${b.id}`}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="btn sm"
-                  style={{ flexShrink: 0 }}
-                  onClick={pickIcon}
-                >
-                  <Upload size={13} />
-                  <span>{t("accounts.upload")}</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* 卡片 2: 密码凭据 */}
-        <section className="m-form-card">
-          <div className="m-form-card-title">
-            <div className="row" style={{ gap: 6 }}>
-              <Lock size={15} style={{ color: "var(--accent)" }} />
-              <span>
-                {isEditing
-                  ? (value.hasPassword === false ? t("accounts.passwordRefill") : t("accounts.passwordKeep"))
-                  : t("accounts.password")}
-              </span>
-            </div>
-          </div>
-
           <div className="m-field">
-            <div className="row" style={{ gap: 8 }}>
+            <label className="m-field-label">
+              <span className="row" style={{ gap: 4 }}>
+                <Lock size={13} />
+                <span>
+                  {isEditing
+                    ? (value.hasPassword === false ? t("accounts.passwordRefill") : t("accounts.passwordKeep"))
+                    : t("accounts.password")}
+                </span>
+              </span>
+            </label>
+            <div className="m-secret-input">
               <input
                 className="input mono"
-                type={showPw ? "text" : "password"}
+                type={pwVisible ? "text" : "password"}
                 autoComplete="new-password"
                 enterKeyHint="done"
                 placeholder={
@@ -339,28 +425,30 @@ export function AccountMobileEditor({
                 }
                 value={value.password || ""}
                 onChange={(e) => m.setEditor({ ...value, password: e.target.value })}
-                style={{ flex: 1, letterSpacing: showPw ? "normal" : "0.15em" }}
               />
               <button
                 type="button"
-                className="btn sm pw-gen-touch"
-                style={{ flexShrink: 0 }}
-                onClick={() => setShowPw((prev) => !prev)}
+                className="m-secret-toggle"
+                aria-label={pwVisible ? t("accounts.hidePw") : t("accounts.showPw")}
+                title={pwVisible ? t("accounts.hidePw") : t("accounts.showPw")}
+                onClick={() => setPwVisible((v) => !v)}
               >
-                {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
-                <span>{showPw ? t("accounts.hide") : t("accounts.show")}</span>
+                {pwVisible ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
             <PasswordGenerateControls
               compact
               password={value.password || ""}
-              onFill={(pw) => m.setEditor({ ...value, password: pw })}
+              onFill={(pw) => {
+                setPwVisible(true);
+                m.setEditor({ ...value, password: pw });
+              }}
             />
             <div className="m-field-hint">{t("accounts.passwordTip")}</div>
           </div>
         </section>
 
-        {/* 卡片 3: 分组、2FA 关联与详情 */}
+        {/* 卡片 4: 分组、2FA 关联与详情 */}
         <section className="m-form-card">
           <div className="m-form-card-title">
             <div className="row" style={{ gap: 6 }}>
@@ -386,18 +474,18 @@ export function AccountMobileEditor({
                 <span>{t("accounts.linkTotp")}</span>
               </span>
             </label>
-            <select
-              className="input"
+            <OptionSelect
+              title={t("accounts.linkTotp")}
               value={value.totpRef || ""}
-              onChange={(e) => m.setEditor({ ...value, totpRef: e.target.value || undefined })}
-            >
-              <option value="">{t("accounts.noLink")}</option>
-              {m.totps.map((totp) => (
-                <option key={totp.id} value={totp.id}>
-                  {totp.issuer} / {totp.account}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => m.setEditor({ ...value, totpRef: next || undefined })}
+              options={[
+                { value: "", label: t("accounts.noLink") },
+                ...m.totps.map((totp) => ({
+                  value: totp.id,
+                  label: `${totp.issuer} / ${totp.account}`,
+                })),
+              ]}
+            />
             {m.totps.length === 0 && (
               <div className="m-field-hint">{t("accounts.noTotp")}</div>
             )}
@@ -431,25 +519,12 @@ export function AccountMobileEditor({
             />
           </div>
 
-          <div className="m-field">
-            <label className="m-field-label">
-              <span className="row" style={{ gap: 4 }}>
-                <Tag size={13} />
-                <span>{t("accounts.tags")}</span>
-              </span>
-            </label>
-            <input
-              className="input"
-              placeholder={t("accounts.tagsPh")}
-              value={(value.tags || []).join(" ")}
-              onChange={(e) =>
-                m.setEditor({
-                  ...value,
-                  tags: e.target.value.split(/\s+/).filter(Boolean),
-                })
-              }
-            />
-          </div>
+          <MobileAccountTags
+            key={value.id || "new"}
+            tags={value.tags || []}
+            existing={tagsForPlatform(m.entries, value.platform || "", (name) => platformFamily(name, m.builtins))}
+            onChange={(tags) => m.setEditor((prev) => (prev ? { ...prev, tags } : prev))}
+          />
 
           <div className="m-field">
             <label className="m-field-label">
@@ -494,26 +569,102 @@ export function AccountMobileEditor({
               <div className="m-switch-thumb" />
             </div>
           </div>
-        </section>
 
-        {/* 卡片 4: 危险操作 (仅编辑时展示) */}
-        {isEditing && (
-          <section className="m-form-card" style={{ marginTop: 4 }}>
-            <button
-              type="button"
-              className="m-danger-btn"
-              disabled={m.writesLocked || m.busy}
-              onClick={() => {
-                onClose();
-                m.deleteEditorAccount();
-              }}
-            >
-              <Trash2 size={16} />
-              <span>{t("common.delete")}</span>
-            </button>
-          </section>
-        )}
+          <AccountImages
+            hashes={value.imageHashes || []}
+            disabled={m.writesLocked || m.busy}
+            onChange={(imageHashes) => m.setEditor({ ...value, imageHashes })}
+            onError={m.setErr}
+          />
+        </section>
       </main>
+    </div>
+  );
+}
+
+function MobileAccountTags({
+  tags,
+  existing,
+  onChange,
+}: {
+  tags: string[];
+  existing: string[];
+  onChange: (tags: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState("");
+  const confirmed = tags.map((tag) => tag.trim()).filter(Boolean);
+
+  function pushTags(raw: string) {
+    const next = appendAccountTags(confirmed, raw);
+    if (next.length !== confirmed.length || next.some((tag, index) => tag !== confirmed[index])) onChange(next);
+  }
+
+  function onDraftChange(raw: string) {
+    if (!/\s/.test(raw)) {
+      setDraft(raw);
+      return;
+    }
+    const finished = /\s$/.test(raw);
+    const parts = raw.split(/\s+/).filter(Boolean);
+    const done = finished ? parts : parts.slice(0, -1);
+    const rest = finished ? "" : parts[parts.length - 1] || "";
+    if (done.length) pushTags(done.join(" "));
+    setDraft(rest);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.key === "Process" || event.keyCode === 229) return;
+    if (event.key === "Enter" || event.key === " " || event.code === "Space") {
+      event.preventDefault();
+      pushTags(draft);
+      setDraft("");
+      return;
+    }
+    if (event.key === "Backspace" && !draft && confirmed.length) {
+      event.preventDefault();
+      onChange(confirmed.slice(0, -1));
+    }
+  }
+
+  return (
+    <div className="m-field">
+      <label className="m-field-label" htmlFor="m-account-tag-entry">
+        <span className="row" style={{ gap: 4 }}>
+          <Tag size={13} />
+          <span>{t("accounts.tags")}</span>
+        </span>
+      </label>
+      <div className="m-account-tag-box">
+        {confirmed.map((tag, index) => (
+          <AccountTag
+            key={`${tag}-${index}`}
+            tag={tag}
+            onRemove={() => onChange(confirmed.filter((_, itemIndex) => itemIndex !== index))}
+            removeLabel={t("common.remove")}
+          />
+        ))}
+        <input
+          id="m-account-tag-entry"
+          className="m-account-tag-entry"
+          placeholder={t("accounts.tagsChipPh")}
+          value={draft}
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          enterKeyHint="done"
+          onChange={(event) => onDraftChange(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+      </div>
+      <div className="m-account-tag-suggest">
+        <AccountTagSuggestions
+          existing={existing}
+          value={confirmed}
+          hashed={false}
+          onChange={onChange}
+        />
+      </div>
     </div>
   );
 }

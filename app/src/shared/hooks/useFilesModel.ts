@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, entryAttachments, errMessage, type FileAttachment, type FileEntry, type GroupMeta } from "../../lib/ipc";
 import { isNeedReauth, tryBiometricReauth } from "../../lib/secretsUi";
+import { existingRecordNeedsEditAuth } from "../../lib/editAuth";
 import { resolvePlatform } from "../../platform/resolve";
 import { appendGroupIfNew, resolveGroupName } from "../../ui/GroupPicker";
-import { applyGroupOrder, sortGroups } from "../../ui/groupOrder";
+import { applyGroupOrder, removeGroupMeta, renameGroupMeta, sortGroups } from "../../ui/groupOrder";
+import type { GroupDialogState } from "../../ui/GroupDialog";
 import { showAppToast } from "../../ui/Toast";
+import { canRevealSavedPath, revealSavedPath } from "../../lib/revealPath";
 import { i18n } from "../../lib/i18n";
 import { useApp } from "../../store";
 
@@ -89,7 +92,7 @@ function haystack(e: FileEntry): string {
 }
 
 export function useFilesModel() {
-  const { writesLocked } = useApp();
+  const { writesLocked, dataVersion } = useApp();
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [groups, setGroups] = useState<GroupMeta[]>([]);
   const [usageBytes, setUsageBytes] = useState(0);
@@ -105,9 +108,12 @@ export function useFilesModel() {
   const reauthCancel = useRef<(() => void) | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [groupDlg, setGroupDlg] = useState(false);
+  const [groupDlg, setGroupDlg] = useState<GroupDialogState | null>(null);
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<string | null>(null);
   const [sheetEntry, setSheetEntry] = useState<FileEntry | null>(null);
   const [exportPick, setExportPick] = useState<FileEntry | null>(null);
+  const [exportedPath, setExportedPath] = useState<string | null>(null);
+  const [exportFolderErr, setExportFolderErr] = useState("");
   const [revealCfg, setRevealCfg] = useState({ grace: 5, clip: 20 });
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -120,7 +126,7 @@ export function useFilesModel() {
 
   useEffect(() => {
     load().catch((e) => setErr(errMessage(e)));
-  }, [load]);
+  }, [load, dataVersion]);
 
   useEffect(() => {
     api
@@ -219,6 +225,18 @@ export function useFilesModel() {
 
   const tabs = useMemo(() => ["全部", ...groups.map((g) => g.name), "未分组"], [groups]);
   const totalCount = entries.length;
+
+  async function openExistingEditor(partial: FileEditState) {
+    if (existingRecordNeedsEditAuth(partial.id)) {
+      const ok = await withAuth(async (p) => {
+        await api.confirmEditAuth(p);
+        return true;
+      });
+      if (ok !== true) return;
+    }
+    setEditor(partial);
+    setErr("");
+  }
 
   function openEditorForPick(partial: FileEditState) {
     setEditor(partial);
@@ -399,9 +417,14 @@ export function useFilesModel() {
       setExportingId(entry.id);
       const ok = await withAuth((pw) => api.fileExport(entry.id, dest, pw, att.id));
       if (ok !== undefined) {
-        showAppToast(i18n.t("files.toastExported", { path: dest }));
         setSheetEntry(null);
         setExportPick(null);
+        if (canRevealSavedPath(dest)) {
+          setExportFolderErr("");
+          setExportedPath(dest);
+        } else {
+          showAppToast(i18n.t("files.toastExported", { path: dest }));
+        }
       }
     } catch (e) {
       setErr(errMessage(e));
@@ -410,12 +433,64 @@ export function useFilesModel() {
     }
   }
 
+  function dismissExportedPath() {
+    setExportedPath(null);
+    setExportFolderErr("");
+  }
+
+  async function openExportedFolder() {
+    if (!exportedPath) return;
+    setExportFolderErr("");
+    try {
+      await revealSavedPath(exportedPath);
+    } catch (e) {
+      setExportFolderErr(errMessage(e));
+    }
+  }
+
   async function saveGroup(name: string, color: string | null) {
+    if (groupDlg?.mode === "edit") {
+      const oldName = groupDlg.name;
+      const next = renameGroupMeta(groups, oldName, name, color);
+      const remap = oldName !== name ? { from: oldName, to: name } : null;
+      await api.fileSaveGroups(next, remap);
+      setGroups(next);
+      if (remap) {
+        setEntries((prev) => prev.map((e) => (e.group === oldName ? { ...e, group: name } : e)));
+        if (group === oldName) setGroup(name);
+      }
+      setGroupDlg(null);
+      return;
+    }
     const next = [...groups, { name, color, sortOrder: groups.length }];
     await api.fileSaveGroups(next);
     setGroups(next);
     setGroup(name);
-    setGroupDlg(false);
+    setGroupDlg(null);
+  }
+
+  function requestDeleteGroup(name: string) {
+    if (writesLocked || !groups.some((g) => g.name === name)) return;
+    setPendingDeleteGroup(name);
+  }
+
+  async function confirmDeleteGroup() {
+    if (!pendingDeleteGroup) return;
+    const name = pendingDeleteGroup;
+    setBusy(true);
+    try {
+      const next = removeGroupMeta(groups, name);
+      await api.fileSaveGroups(next, { from: name, to: null });
+      setGroups(next);
+      setEntries((prev) => prev.map((e) => (e.group === name ? { ...e, group: undefined } : e)));
+      if (group === name) setGroup("未分组");
+      setPendingDeleteGroup(null);
+      setGroupDlg(null);
+    } catch (e) {
+      setErr(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function reorderGroups(orderedNames: string[]) {
@@ -448,6 +523,7 @@ export function useFilesModel() {
     setSort,
     editor,
     setEditor,
+    openExistingEditor,
     pendingDelete,
     setPendingDelete,
     exportingId,
@@ -461,10 +537,16 @@ export function useFilesModel() {
     tabs,
     groupDlg,
     setGroupDlg,
+    pendingDeleteGroup,
+    setPendingDeleteGroup,
     sheetEntry,
     setSheetEntry,
     exportPick,
     setExportPick,
+    exportedPath,
+    exportFolderErr,
+    dismissExportedPath,
+    openExportedFolder,
     searchRef,
     load,
     startUpload,
@@ -475,6 +557,8 @@ export function useFilesModel() {
     deleteFile,
     exportFile,
     saveGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
     reorderGroups,
     withAuth,
   };

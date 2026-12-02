@@ -7,16 +7,25 @@ import {
   getUnlockAnimStyle,
   setUnlockAnimStyleStored,
   type UnlockAnimStyle,
+  prefersReducedMotion,
 } from "./lib/prefs";
 import { forgetAgentStatus } from "./lib/agentCache";
+import { createLatestReader } from "./shared/latestRead";
 import { clearAllDrafts } from "./shared/noteDrafts";
+import { invalidateSensitiveAssets } from "./lib/secureAssets";
+
+type StatusPull = { ok: true; status: VaultStatus } | { ok: false };
+
+const pullVaultStatus = createLatestReader<StatusPull>();
 
 interface AppStore {
   status: VaultStatus | null;
   loading: boolean;
+  statusError: boolean;
   theme: ThemeMode;
   writesLocked: boolean;
   startupNote: string;
+  dataVersion: number;
   unlockAnimEnabled: boolean;
   unlockAnimStyle: UnlockAnimStyle;
   playUnlockAnim: boolean;
@@ -25,6 +34,7 @@ interface AppStore {
   setTheme: (t: ThemeMode) => void;
   toggleTheme: () => void;
   setWritesLock: (locked: boolean, note?: string | null) => void;
+  bumpData: () => void;
   setUnlockAnimEnabled: (on: boolean) => void;
   setUnlockAnimStyle: (style: UnlockAnimStyle) => void;
   startUnlockAnim: (style?: UnlockAnimStyle) => void;
@@ -39,9 +49,11 @@ applyTheme(initialTheme);
 export const useApp = create<AppStore>((set, get) => ({
   status: null,
   loading: true,
+  statusError: false,
   theme: initialTheme,
   writesLocked: false,
   startupNote: "",
+  dataVersion: 0,
   unlockAnimEnabled: getUnlockAnimEnabled(),
   unlockAnimStyle: getUnlockAnimStyle(),
   playUnlockAnim: false,
@@ -50,6 +62,7 @@ export const useApp = create<AppStore>((set, get) => ({
   setWritesLock: (locked, note) => {
     set({ writesLocked: locked, startupNote: note ?? "" });
   },
+  bumpData: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
   setUnlockAnimEnabled: (on: boolean) => {
     setUnlockAnimEnabledStored(on);
     set({ unlockAnimEnabled: on });
@@ -59,7 +72,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set({ unlockAnimStyle: style });
   },
   startUnlockAnim: (style?: UnlockAnimStyle) =>
-    set((s) => ({
+    !prefersReducedMotion() && set((s) => ({
       playUnlockAnim: true,
       animPreviewStyle: style,
       animPlayId: s.animPlayId + 1,
@@ -76,24 +89,43 @@ export const useApp = create<AppStore>((set, get) => ({
     set({ theme: next });
   },
   refresh: async () => {
-    try {
-      const status = await api.vaultStatus();
-      set({
-        status,
-        loading: false,
-        writesLocked: !!status.writesLocked,
-        startupNote: status.startupNote ?? "",
-      });
-    } catch {
-      set({ loading: false });
-    }
+    await pullVaultStatus(
+      async () => {
+        try {
+          return { ok: true, status: await api.vaultStatus() };
+        } catch {
+          // 读状态失败不能当成「未初始化」，否则会误进引导页。
+          return { ok: false };
+        }
+      },
+      (result) => {
+        if (!result.ok) {
+          invalidateSensitiveAssets();
+          set({ loading: false, statusError: true });
+          return;
+        }
+        const previous = get().status;
+        if (previous?.unlocked !== result.status.unlocked || previous?.workspaceId !== result.status.workspaceId || previous?.workspacePath !== result.status.workspacePath) {
+          invalidateSensitiveAssets();
+          clearAllDrafts();
+        }
+        set({
+          status: result.status,
+          loading: false,
+          statusError: false,
+          writesLocked: !!result.status.writesLocked,
+          startupNote: result.status.startupNote ?? "",
+        });
+      },
+    );
   },
   lock: async () => {
+    invalidateSensitiveAssets();
     await api.vaultLock();
     forgetAgentStatus();
     // 内存里的备忘录草稿也要丢，否则重新解锁还能读到上一个人没保存的正文。
     clearAllDrafts();
-    const status = await api.vaultStatus();
-    set({ status, writesLocked: false, startupNote: "", playUnlockAnim: false });
+    set({ playUnlockAnim: false, writesLocked: false, startupNote: "" });
+    await get().refresh();
   },
 }));

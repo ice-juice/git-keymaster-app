@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  adoptGeneratedTotp,
+  startTotpLiveClock,
+  totpTimeStep,
+  type TotpLiveCode,
+} from "../totpTime";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   api,
@@ -10,17 +16,41 @@ import {
   type TotpImportResult,
 } from "../../lib/ipc";
 import { copyWithClear, isNeedReauth, tryBiometricReauth } from "../../lib/secretsUi";
+import { existingRecordNeedsEditAuth } from "../../lib/editAuth";
 import { resolvePlatform } from "../../platform/resolve";
 import { detectTotpInput } from "../../lib/totpInput";
 import { i18n } from "../../lib/i18n";
 import { firstOtpauth, pickQrFromGallery, scanQrWithCamera, totpImportUris } from "../../lib/qrCapture";
 import { isMobilePlatform } from "../../lib/platform";
+import { platformFamily, resolvePlatformBrand } from "../../lib/accountInput";
 import { appendGroupIfNew, resolveGroupName } from "../../ui/GroupPicker";
-import { applyGroupOrder, sortGroups } from "../../ui/groupOrder";
+import { applyGroupOrder, removeGroupMeta, renameGroupMeta, sortGroups } from "../../ui/groupOrder";
+import type { GroupDialogState } from "../../ui/GroupDialog";
 import { useApp } from "../../store";
 
 const VIEW_KEY = "gam.totp.view";
 const NOTE_MAX = 32;
+
+export type TotpView = "grid" | "list" | "platform";
+export type TotpEditorState = Partial<TotpEntry> & { secret?: string; isPlatformLocked?: boolean };
+export type TotpPlatformGroup = {
+  key: string;
+  name: string;
+  icon?: string;
+  list: TotpEntry[];
+};
+export type TotpPlatformModal = { key: string; platform: string; icon?: string };
+
+function readView(): TotpView {
+  const stored = localStorage.getItem(VIEW_KEY);
+  return stored === "list" || stored === "platform" ? stored : "grid";
+}
+
+export { totpRemainSeconds } from "../totpTime";
+
+export function maskTotpCode(digits?: number): string {
+  return digits === 8 ? "•••• ••••" : "••• •••";
+}
 
 export function clipNote(note?: string | null) {
   const text = (note || "").trim();
@@ -31,26 +61,36 @@ export function clipNote(note?: string | null) {
 export { NOTE_MAX };
 
 export function useTotpModel() {
-  const { writesLocked } = useApp();
+  const { writesLocked, dataVersion } = useApp();
   const [entries, setEntries] = useState<TotpEntry[]>([]);
   const [groups, setGroups] = useState<GroupMeta[]>([]);
   const [builtins, setBuiltins] = useState<BuiltinIconInfo[]>([]);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("全部");
-  const [view, setView] = useState<"grid" | "list">(() =>
-    localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid",
-  );
+  const [view, setView] = useState<TotpView>(readView);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [clipHint, setClipHint] = useState<Record<string, number>>({});
   const [err, setErr] = useState("");
-  const [codes, setCodes] = useState<Record<string, { code: string; remain: number; period: number }>>({});
+  const [codes, setCodes] = useState<Record<string, TotpLiveCode>>({});
+  const codesRef = useRef<Record<string, TotpLiveCode>>({});
+  const writeCodes = useCallback((next: Record<string, TotpLiveCode>) => {
+    codesRef.current = next;
+    setCodes(next);
+  }, []);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [reauth, setReauth] = useState<null | ((pw: string) => Promise<void>)>(null);
   const reauthCancel = useRef<(() => void) | null>(null);
   const [revealCfg, setRevealCfg] = useState({ grace: 5, clip: 20 });
-  const [editor, setEditor] = useState<null | Partial<TotpEntry> & { secret?: string }>(null);
+  const [editor, setEditor] = useState<TotpEditorState | null>(null);
+  const [editingPlatformModal, setEditingPlatformModal] = useState<TotpPlatformModal | null>(null);
+  const [moreOpenId, setMoreOpenId] = useState<string | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [secretDlg, setSecretDlg] = useState<null | { id: string; secret?: string; uri?: string; qr?: string }>(null);
   const [batchImport, setBatchImport] = useState<TotpImportResult | null>(null);
-  const [groupDlg, setGroupDlg] = useState(false);
+  const [groupDlg, setGroupDlg] = useState<GroupDialogState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TotpEntry | null>(null);
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
 
@@ -63,7 +103,7 @@ export function useTotpModel() {
 
   useEffect(() => {
     load().catch((e) => setErr(errMessage(e)));
-  }, [load]);
+  }, [load, dataVersion]);
 
   useEffect(() => {
     api
@@ -73,35 +113,22 @@ export function useTotpModel() {
   }, []);
 
   useEffect(() => {
-    const t = window.setInterval(() => {
-      setCodes((prev) => {
-        const next = { ...prev };
-        for (const id of Object.keys(next)) {
-          const item = next[id];
-          if (item.remain <= 1) {
-            api
-              .totpGenerateCode(id)
-              .then((c) => {
-                setCodes((cur) => ({
-                  ...cur,
-                  [id]: { code: c.code, remain: c.remainingSeconds, period: c.period },
-                }));
-              })
-              .catch(() => {
-                setCodes((cur) => {
-                  const { [id]: _, ...rest } = cur;
-                  return rest;
-                });
-              });
-          } else {
-            next[id] = { ...item, remain: item.remain - 1 };
+    return startTotpLiveClock({
+      read: () => codesRef.current,
+      write: writeCodes,
+      refresh: (id) => api.totpGenerateCode(id),
+      onTick: (stamp) => {
+        setNowMs(stamp);
+        setClipHint((prev) => {
+          const next: Record<string, number> = {};
+          for (const [id, until] of Object.entries(prev)) {
+            if (until > stamp) next[id] = until;
           }
-        }
-        return next;
-      });
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, []);
+          return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+        });
+      },
+    });
+  }, [writeCodes]);
 
   const filtered = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -115,9 +142,50 @@ export function useTotpModel() {
       .sort((a, b) => a.sortOrder - b.sortOrder || a.issuer.localeCompare(b.issuer));
   }, [entries, q, group]);
 
-  function setViewMode(mode: "grid" | "list") {
+  const platforms = useMemo<TotpPlatformGroup[]>(() => {
+    const map = new Map<string, TotpEntry[]>();
+    for (const e of filtered) {
+      const family = platformFamily(e.issuer, builtins);
+      const key = family || `__solo:${e.id}`;
+      const list = map.get(key) || [];
+      list.push(e);
+      map.set(key, list);
+    }
+    return [...map.entries()]
+      .map(([key, list]) => {
+        list.sort((a, b) => a.sortOrder - b.sortOrder || a.account.localeCompare(b.account) || a.issuer.localeCompare(b.issuer));
+        if (key.startsWith("__solo:")) {
+          return { key, name: "", icon: list[0]?.icon || undefined, list };
+        }
+        const brand = resolvePlatformBrand(
+          list[0].issuer,
+          list.find((item) => item.icon)?.icon,
+          list.map((item) => ({ platform: item.issuer, icon: item.icon })),
+          builtins,
+        );
+        return { key, name: brand.platform, icon: brand.icon, list };
+      })
+      .sort((a, b) => (a.name || "\uffff").localeCompare(b.name || "\uffff"));
+  }, [filtered, builtins]);
+
+  function setViewMode(mode: TotpView) {
     setView(mode);
+    setMoreOpenId(null);
+    setCtxMenu(null);
     localStorage.setItem(VIEW_KEY, mode);
+  }
+
+  function clearFilters() {
+    setGroup("全部");
+    setQ("");
+  }
+
+  function expandAll() {
+    setCollapsed({});
+  }
+
+  function collapseAll() {
+    setCollapsed(Object.fromEntries(platforms.map((g) => [g.key, true])));
   }
 
   async function withAuth<T>(fn: (pw?: string) => Promise<T>): Promise<T | undefined> {
@@ -160,25 +228,24 @@ export function useTotpModel() {
 
   async function reveal(id: string) {
     setErr("");
-    const c = await withAuth((pw) => api.totpGenerateCode(id, pw));
-    if (c) setCodes((m) => ({ ...m, [id]: { code: c.code, remain: c.remainingSeconds, period: c.period } }));
+    const packed = await withAuth((pw) => adoptGeneratedTotp(() => api.totpGenerateCode(id, pw)));
+    if (packed) writeCodes({ ...codesRef.current, [id]: packed });
   }
 
   function hideCode(id: string) {
-    setCodes((m) => {
-      const n = { ...m };
-      delete n[id];
-      return n;
-    });
+    const next = { ...codesRef.current };
+    delete next[id];
+    writeCodes(next);
   }
 
   async function copyCode(id: string) {
-    let cur = codes[id];
-    if (!cur) {
-      const c = await withAuth((pw) => api.totpGenerateCode(id, pw));
-      if (!c) return;
-      cur = { code: c.code, remain: c.remainingSeconds, period: c.period };
-      setCodes((m) => ({ ...m, [id]: cur }));
+    let cur = codesRef.current[id];
+    const now = Date.now();
+    if (!cur || cur.step !== totpTimeStep(cur.period, now)) {
+      const packed = await withAuth((pw) => adoptGeneratedTotp(() => api.totpGenerateCode(id, pw)));
+      if (!packed) return;
+      cur = packed;
+      writeCodes({ ...codesRef.current, [id]: packed });
     }
     try {
       await copyWithClear(cur.code.replace(/\s/g, ""));
@@ -187,6 +254,9 @@ export function useTotpModel() {
       return;
     }
     setCopiedId(id);
+    if (revealCfg.clip > 0) {
+      setClipHint((prev) => ({ ...prev, [id]: Date.now() + revealCfg.clip * 1000 }));
+    }
     window.setTimeout(() => {
       setCopiedId((prev) => (prev === id ? null : prev));
     }, 1500);
@@ -205,6 +275,19 @@ export function useTotpModel() {
       uri: sec.otpauthUri,
       qr: sec.qrPngBase64,
     });
+  }
+
+  async function openExistingEditor(entry: TotpEntry) {
+    if (!existingRecordNeedsEditAuth(entry.id)) {
+      setEditor({ ...entry });
+      return;
+    }
+    const ok = await withAuth(async (p) => {
+      await api.confirmEditAuth(p);
+      return true;
+    });
+    if (ok !== true) return;
+    setEditor({ ...entry });
   }
 
   async function saveEditor() {
@@ -400,11 +483,48 @@ export function useTotpModel() {
   }
 
   async function saveGroup(name: string, color: string | null) {
+    if (groupDlg?.mode === "edit") {
+      const oldName = groupDlg.name;
+      const next = renameGroupMeta(groups, oldName, name, color);
+      const remap = oldName !== name ? { from: oldName, to: name } : null;
+      await api.totpSaveGroups(next, remap);
+      setGroups(next);
+      if (remap) {
+        setEntries((prev) => prev.map((e) => (e.group === oldName ? { ...e, group: name } : e)));
+        if (group === oldName) setGroup(name);
+      }
+      setGroupDlg(null);
+      return;
+    }
     const next = [...groups, { name, color, sortOrder: groups.length }];
     await api.totpSaveGroups(next);
     setGroups(next);
     setGroup(name);
-    setGroupDlg(false);
+    setGroupDlg(null);
+  }
+
+  function requestDeleteGroup(name: string) {
+    if (writesLocked || !groups.some((g) => g.name === name)) return;
+    setPendingDeleteGroup(name);
+  }
+
+  async function confirmDeleteGroup() {
+    if (!pendingDeleteGroup) return;
+    const name = pendingDeleteGroup;
+    setBusy(true);
+    try {
+      const next = removeGroupMeta(groups, name);
+      await api.totpSaveGroups(next, { from: name, to: null });
+      setGroups(next);
+      setEntries((prev) => prev.map((e) => (e.group === name ? { ...e, group: undefined } : e)));
+      if (group === name) setGroup("未分组");
+      setPendingDeleteGroup(null);
+      setGroupDlg(null);
+    } catch (e) {
+      setErr(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function reorderGroups(orderedNames: string[]) {
@@ -422,6 +542,56 @@ export function useTotpModel() {
 
   function deleteEntry(e: TotpEntry) {
     setPendingDelete(e);
+  }
+
+  async function updatePlatformBrand(groupKey: string, newPlatformName: string, newIcon?: string) {
+    if (writesLocked) {
+      setErr(i18n.t("totp.batchGroupLocked"));
+      return;
+    }
+    const trimmedName = newPlatformName.trim();
+    if (!trimmedName) {
+      setErr(i18n.t("totp.needPlatform"));
+      return;
+    }
+    const targets = groupKey.startsWith("__solo:")
+      ? entries.filter((e) => e.id === groupKey.slice("__solo:".length))
+      : entries.filter((e) => platformFamily(e.issuer, builtins) === groupKey);
+    if (targets.length === 0) return;
+
+    setBusy(true);
+    try {
+      for (const item of targets) {
+        await api.totpUpdate({
+          id: item.id,
+          issuer: trimmedName,
+          account: item.account,
+          note: item.note || undefined,
+          url: item.url || undefined,
+          group: item.group || undefined,
+          algorithm: item.algorithm,
+          digits: item.digits,
+          period: item.period,
+          icon: newIcon || undefined,
+          sortOrder: item.sortOrder,
+        });
+      }
+      setEditingPlatformModal(null);
+      const nextFamily = platformFamily(trimmedName, builtins);
+      setCollapsed((prev) => {
+        const next = { ...prev };
+        if (prev[groupKey] && nextFamily && nextFamily !== groupKey) {
+          next[nextFamily] = prev[groupKey];
+          delete next[groupKey];
+        }
+        return next;
+      });
+      await load();
+    } catch (e) {
+      setErr(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function confirmDeleteEntry() {
@@ -537,6 +707,14 @@ export function useTotpModel() {
     setGroup,
     view,
     setViewMode,
+    collapsed,
+    setCollapsed,
+    platforms,
+    expandAll,
+    collapseAll,
+    nowMs,
+    clipHint,
+    clearFilters,
     err,
     setErr,
     codes,
@@ -546,6 +724,15 @@ export function useTotpModel() {
     revealCfg,
     editor,
     setEditor,
+    openExistingEditor,
+    editingPlatformModal,
+    setEditingPlatformModal,
+    updatePlatformBrand,
+    moreOpenId,
+    setMoreOpenId,
+    ctxMenu,
+    openContextMenu: (id: string, x: number, y: number) => setCtxMenu({ id, x, y }),
+    closeContextMenu: () => setCtxMenu(null),
     secretDlg,
     setSecretDlg,
     batchImport,
@@ -556,6 +743,8 @@ export function useTotpModel() {
     setGroupDlg,
     pendingDelete,
     setPendingDelete,
+    pendingDeleteGroup,
+    setPendingDeleteGroup,
     busy,
     batchProgress,
     batchUpdateGroup,
@@ -572,6 +761,8 @@ export function useTotpModel() {
     scanCamera,
     scanScreen,
     saveGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
     reorderGroups,
     deleteEntry,
     confirmDeleteEntry,

@@ -6,7 +6,10 @@ import { pwStrengthKey } from "../shared/hooks/useInitModel";
 import {
   DEFAULT_PASSWORD_OPTS,
   generatePassword,
+  PASSWORD_ROOT_POSITIONS,
+  passwordRootTooLong,
   type GeneratePasswordOpts,
+  type PasswordRootPosition,
 } from "../shared/password";
 
 export function PasswordStrengthBar({ password }: { password: string }) {
@@ -141,6 +144,148 @@ export function PasswordGenerateControls({
       </div>
       {hint && <div className="hint">{hint}</div>}
       <PasswordStrengthBar password={password} />
+    </div>
+  );
+}
+
+const ROOT_PLACE_KEY: Record<PasswordRootPosition, "tools.passwordRootHead" | "tools.passwordRootTail" | "tools.passwordRootMid"> = {
+  head: "tools.passwordRootHead",
+  tail: "tools.passwordRootTail",
+  mid: "tools.passwordRootMid",
+};
+
+/** 工具页滑块与 +/− 共用的长度范围。生成函数内部另有更宽的夹取。 */
+const PASSWORD_LENGTH_MIN = 8;
+const PASSWORD_LENGTH_MAX = 64;
+
+function PasswordLengthRow({
+  length,
+  onChange,
+  layout,
+}: {
+  length: number;
+  onChange: (length: number) => void;
+  layout: "desktop" | "mobile";
+}) {
+  const { t } = useTranslation();
+  const inputId = layout === "desktop" ? "pw-length-desktop" : "pw-length-mobile";
+  const atMin = length <= PASSWORD_LENGTH_MIN;
+  const atMax = length >= PASSWORD_LENGTH_MAX;
+
+  function setLength(next: number) {
+    const clamped = Math.min(PASSWORD_LENGTH_MAX, Math.max(PASSWORD_LENGTH_MIN, Math.round(next)));
+    if (clamped !== length) onChange(clamped);
+  }
+
+  const rowClass = layout === "mobile" ? "m-tool-range" : "pw-gen-row";
+
+  return (
+    <div className={rowClass}>
+      <label htmlFor={inputId}>{t("home.pwLength")}</label>
+      <input
+        id={inputId}
+        type="range"
+        min={PASSWORD_LENGTH_MIN}
+        max={PASSWORD_LENGTH_MAX}
+        value={Math.min(PASSWORD_LENGTH_MAX, Math.max(PASSWORD_LENGTH_MIN, length))}
+        onChange={(e) => setLength(Number(e.target.value))}
+      />
+      <span className="pw-len-step">
+        <button
+          type="button"
+          className="btn sm pw-len-step-btn"
+          aria-label={t("home.pwLengthDecrease")}
+          disabled={atMin}
+          onClick={() => setLength(length - 1)}
+        >
+          −
+        </button>
+        <strong>{length}</strong>
+        <button
+          type="button"
+          className="btn sm pw-len-step-btn"
+          aria-label={t("home.pwLengthIncrease")}
+          disabled={atMax}
+          onClick={() => setLength(length + 1)}
+        >
+          +
+        </button>
+      </span>
+    </div>
+  );
+}
+
+export function PasswordRootControls({
+  opts,
+  onChange,
+  layout,
+}: {
+  opts: GeneratePasswordOpts;
+  onChange: (partial: Partial<GeneratePasswordOpts>) => void;
+  layout: "desktop" | "mobile";
+}) {
+  const { t } = useTranslation();
+  const position = opts.rootPosition ?? "head";
+  const buttonClass = layout === "mobile" ? "m-tool-tab" : "view-btn";
+  const buttons = PASSWORD_ROOT_POSITIONS.map((id) => (
+    <button
+      key={id}
+      type="button"
+      role="radio"
+      aria-checked={position === id}
+      className={buttonClass + (position === id ? " on" : "")}
+      onClick={() => onChange({ rootPosition: id })}
+    >
+      {t(ROOT_PLACE_KEY[id])}
+    </button>
+  ));
+  const rootInput = (
+    <input
+      id={layout === "desktop" ? "pw-root-desktop" : undefined}
+      className="input"
+      value={opts.root ?? ""}
+      placeholder={t("tools.passwordRootPh")}
+      autoComplete="off"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      onChange={(e) => onChange({ root: e.target.value })}
+    />
+  );
+  const note = passwordRootTooLong(opts) ? <div className="muted sm">{t("tools.passwordRootTooLong")}</div> : null;
+  const lengthRow = (
+    <PasswordLengthRow length={opts.length} layout={layout} onChange={(length) => onChange({ length })} />
+  );
+
+  if (layout === "mobile") {
+    return (
+      <>
+        <label className="m-tool-field">
+          <span>{t("tools.passwordRoot")}</span>
+          {rootInput}
+        </label>
+        {lengthRow}
+        <div className="m-tool-tabs" role="radiogroup" aria-label={t("tools.passwordRoot")}>
+          {buttons}
+        </div>
+        {note}
+      </>
+    );
+  }
+
+  return (
+    <div className="stack">
+      <div className="field">
+        <label className="field-label" htmlFor="pw-root-desktop">
+          {t("tools.passwordRoot")}
+        </label>
+        {rootInput}
+      </div>
+      {lengthRow}
+      <div className="view-switcher" role="radiogroup" aria-label={t("tools.passwordRoot")}>
+        {buttons}
+      </div>
+      {note}
     </div>
   );
 }

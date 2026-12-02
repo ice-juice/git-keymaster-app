@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { CircleHelp, Trash2, AlertTriangle } from "lucide-react";
+import { ChevronDown, CircleHelp, ShieldCheck, Trash2, AlertTriangle } from "lucide-react";
 import { useIsCompact } from "../lib/platform";
 
 function placeTooltip(icon: HTMLElement, pop: HTMLElement) {
@@ -78,18 +78,115 @@ export function FieldLabel({ name, tip }: { name: string; tip: string }) {
   );
 }
 
-export function PageHead({ title, desc, actions }: { title: string; desc?: string; actions?: ReactNode }) {
+export function PageHead({
+  title,
+  desc,
+  actions,
+  note,
+}: {
+  title: string;
+  desc?: string;
+  actions?: ReactNode;
+  note?: ReactNode;
+}) {
   const compact = useIsCompact();
   if (compact && !actions) return null;
   return (
     <div className={"page-head" + (compact ? " is-compact" : "")}>
       {!compact && (
-        <div>
-          <div className="title-lg">{title}</div>
+        <div className="page-head-main">
+          <div className="page-head-title-row">
+            <div className="title-lg">{title}</div>
+            {note}
+          </div>
           {desc && <div className="muted">{desc}</div>}
         </div>
       )}
       {actions && <div className={compact ? "page-head-actions" : "row"}>{actions}</div>}
+    </div>
+  );
+}
+
+function placeSecurityPop(btn: HTMLElement, pop: HTMLElement) {
+  const r = btn.getBoundingClientRect();
+  const pad = 10;
+  const gap = 6;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const pw = pop.offsetWidth;
+  const ph = pop.offsetHeight;
+  let left = r.left;
+  if (left + pw > vw - pad) left = Math.max(pad, vw - pad - pw);
+  let top = r.bottom + gap;
+  if (top + ph > vh - pad && r.top - gap - ph >= pad) top = r.top - gap - ph;
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+}
+
+export function SecurityNote({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const btn = btnRef.current;
+    const pop = popRef.current;
+    if (!btn || !pop) return;
+    placeSecurityPop(btn, pop);
+    const onMove = () => {
+      if (btnRef.current && popRef.current) placeSecurityPop(btnRef.current, popRef.current);
+    };
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+    };
+  }, [open, children]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(ev: PointerEvent) {
+      const target = ev.target;
+      if (!(target instanceof Node)) return;
+      if (rootRef.current?.contains(target)) return;
+      if (popRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+    function onKey(ev: KeyboardEvent) {
+      if (ev.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className={"security-note" + (open ? " is-open" : "")} ref={rootRef}>
+      <button
+        ref={btnRef}
+        type="button"
+        className="security-note-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <ShieldCheck size={13} aria-hidden />
+        <span>{t("common.securityNote")}</span>
+        <ChevronDown size={13} aria-hidden />
+      </button>
+      {open &&
+        createPortal(
+          <div ref={popRef} className="security-note-pop">
+            {children}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

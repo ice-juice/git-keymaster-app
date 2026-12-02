@@ -1,21 +1,50 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorSelection } from "@codemirror/state";
-import { EditorView, ViewPlugin, drawSelection, placeholder as cmPlaceholder } from "@codemirror/view";
+import { EditorSelection, Transaction, type EditorState } from "@codemirror/state";
+import { EditorView, ViewPlugin, drawSelection, keymap, placeholder as cmPlaceholder } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { useApp } from "../store";
+import { markdownLivePreview, syncTableSelection } from "./markdownLivePreview";
+import "./NoteMarkdownEditor.css";
+import { editorStateReplacingDoc, isWholesaleReplace, planMinimalReplace } from "./markdownDocSync";
+import {
+  dispatchMarkdownEdit,
+  insertCodeBlock,
+  insertHr,
+  insertTable,
+  planInsertAtSelection,
+  planToggleWrap,
+  toggleHeading,
+  toggleLinePrefix,
+  toggleWrap,
+  type LinePrefixKind,
+  type HeadingLevel,
+  type PlannedEdit,
+} from "./markdownCommands";
+
+export type { LinePrefixKind, PlannedEdit };
 
 export type NoteMarkdownEditorHandle = {
   wrapSelection: (before: string, after?: string) => void;
   insertAtCursor: (text: string, cursorOffset?: number) => void;
   focus: () => void;
   setScrollRatio: (ratio: number) => void;
-  getMarkdown: () => string | undefined;
   isComposing: () => boolean;
   setMarkdown: (text: string) => void;
   revealCursor: () => void;
+  applyEdit: (plan: (state: EditorState) => PlannedEdit) => boolean;
+  toggleHeading: (level: HeadingLevel) => void;
+  toggleLinePrefix: (kind: LinePrefixKind) => void;
+  toggleWrap: (before: string, after?: string) => void;
+  insertCodeBlock: () => void;
+  insertHr: () => void;
+  insertTable: () => void;
+  /** 源码可视区顶部对应的行号（从 1 开始）。 */
+  sourceLineAtTop: () => number;
+  /** 把指定源码行滚到可视区顶部。 */
+  scrollToSourceLine: (line: number) => void;
 };
 
 function revealSelection(view: EditorView) {
@@ -24,49 +53,6 @@ function revealSelection(view: EditorView) {
       y: "nearest",
       yMargin: 48,
     }),
-  });
-}
-
-function clampPos(docLen: number, pos: number) {
-  return Math.max(0, Math.min(docLen, pos));
-}
-
-/** 局部改字并保住选区；视口只跟光标行，禁止被拉到文档末尾。 */
-function applyEditorChange(
-  view: EditorView,
-  spec: {
-    changes: { from: number; to: number; insert: string };
-    selection: EditorSelection;
-  },
-) {
-  const scrollEl = view.scrollDOM;
-  const prevTop = scrollEl.scrollTop;
-  const prevMax = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-  const wasAtEnd = prevMax > 0 && prevTop >= prevMax - 4;
-
-  view.dispatch({
-    changes: spec.changes,
-    selection: spec.selection,
-    effects: EditorView.scrollIntoView(spec.selection.main.head, {
-      y: "nearest",
-      yMargin: 48,
-    }),
-  });
-
-  if (!view.hasFocus) {
-    view.contentDOM.focus({ preventScroll: true });
-  }
-
-  const head = view.state.selection.main.head;
-  const nearDocEnd = head >= view.state.doc.length - 1;
-
-  requestAnimationFrame(() => {
-    const max = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-    const nowAtEnd = max > 0 && scrollEl.scrollTop >= max - 8;
-    if (nowAtEnd && !nearDocEnd && !wasAtEnd) {
-      scrollEl.scrollTop = prevTop;
-    }
-    revealSelection(view);
   });
 }
 
@@ -80,6 +66,11 @@ export function applyScrollRatio(el: HTMLElement | null | undefined, ratio: numb
   const max = el.scrollHeight - el.clientHeight;
   if (max <= 0) return;
   el.scrollTop = Math.min(1, Math.max(0, ratio)) * max;
+}
+
+export function sourceLineAtScrollTop(view: EditorView): number {
+  const block = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+  return view.state.doc.lineAt(block.from).number;
 }
 
 const mdHighlight = HighlightStyle.define([
@@ -141,12 +132,25 @@ const chromeTheme = EditorView.theme({
     caretColor: "var(--accent) !important",
   },
   ".cm-gutters": {
-    backgroundColor: "transparent",
-    border: "none",
+    backgroundColor: "var(--bg)",
     color: "var(--text-mute)",
-    paddingLeft: "6px",
+    border: "none",
+    borderRight: "1px solid var(--border-strong)",
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
+    fontSize: "11px",
+    fontVariantNumeric: "tabular-nums",
+    minHeight: "100%",
   },
-  ".cm-activeLineGutter": { backgroundColor: "transparent" },
+  ".cm-lineNumbers .cm-gutterElement": {
+    padding: "0 12px 0 10px",
+    minWidth: "2.8em",
+    textAlign: "right",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "var(--step-bg)",
+    color: "var(--text-soft)",
+    fontWeight: "650",
+  },
   ".cm-activeLine": { backgroundColor: "transparent" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
     backgroundColor: "var(--accent-soft)",
@@ -181,24 +185,28 @@ const mobileScrollTheme = EditorView.theme({
   },
 });
 
-function applyInsert(view: EditorView, text: string, cursorOffset?: number) {
-  const { from, to } = view.state.selection.main;
-  const offset = cursorOffset == null ? text.length : Math.max(0, Math.min(text.length, cursorOffset));
-  applyEditorChange(view, {
-    changes: { from, to, insert: text },
-    selection: EditorSelection.single(from + offset),
-  });
-}
-
-function applyWrap(view: EditorView, before: string, after: string) {
-  const { from, to } = view.state.selection.main;
-  const selected = view.state.sliceDoc(from, to);
-  const insert = `${before}${selected}${after}`;
-  applyEditorChange(view, {
-    changes: { from, to, insert },
-    selection: selected
-      ? EditorSelection.single(from + before.length, from + before.length + selected.length)
-      : EditorSelection.single(from + before.length),
+/**
+ * 把外部正文写进编辑器。
+ * 切换笔记时重建状态，撤销不能回到上一篇；同一篇里的小改动走最小替换，保留撤销和选区。
+ */
+function applyExternalDocument(view: EditorView, next: string, noteChanged: boolean) {
+  const current = view.state.doc.toString();
+  if (noteChanged) {
+    view.setState(editorStateReplacingDoc(view.state, next, EditorSelection.single(0)));
+    return;
+  }
+  const spec = planMinimalReplace(current, next);
+  if (!spec) return;
+  const changes = view.state.changes(spec);
+  const selection = view.state.selection.map(changes);
+  if (isWholesaleReplace(current, next, spec)) {
+    view.setState(editorStateReplacingDoc(view.state, next, selection));
+    return;
+  }
+  view.dispatch({
+    changes,
+    selection,
+    annotations: Transaction.addToHistory.of(false),
   });
 }
 
@@ -210,42 +218,61 @@ export const NoteMarkdownEditor = forwardRef<
     placeholder?: string;
     disabled?: boolean;
     mobile?: boolean;
+    live?: boolean;
+    onSave?: () => void;
+    /** 打开另一篇笔记时递增，用来清空撤销栈。保存后拿到 id 不要变这个值。 */
+    syncEpoch?: number;
     onImageFile?: (file: File) => void;
     onScrollRatio?: (ratio: number) => void;
+    onScrollLine?: (line: number) => void;
   }
->(function NoteMarkdownEditor({ value, onChange, placeholder, disabled, mobile, onImageFile, onScrollRatio }, ref) {
+>(function NoteMarkdownEditor(
+  { value, onChange, placeholder, disabled, mobile, live = false, onSave, syncEpoch = 0, onImageFile, onScrollRatio, onScrollLine },
+  ref,
+) {
   const theme = useApp((s) => s.theme);
   const cmRef = useRef<ReactCodeMirrorRef>(null);
   const onImageRef = useRef(onImageFile);
   const onScrollRatioRef = useRef(onScrollRatio);
+  const onScrollLineRef = useRef(onScrollLine);
   const composingRef = useRef(false);
-  const focusedRef = useRef(false);
-  const bumpImeRef = useRef(() => {});
-  const [, setImeTick] = useState(0);
-  bumpImeRef.current = () => setImeTick((n) => n + 1);
+  const onChangeRef = useRef(onChange);
+  const emittedRef = useRef(value);
+  const epochRef = useRef(syncEpoch);
+  const initialDocRef = useRef(value);
+  const onSaveRef = useRef(onSave);
+  useEffect(() => { onSaveRef.current = onSave; }, [onSave]);
+  onChangeRef.current = onChange;
+
   useEffect(() => {
     onImageRef.current = onImageFile;
   }, [onImageFile]);
   useEffect(() => {
     onScrollRatioRef.current = onScrollRatio;
   }, [onScrollRatio]);
+  useEffect(() => {
+    onScrollLineRef.current = onScrollLine;
+  }, [onScrollLine]);
 
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
   const stableOnChange = useCallback((next: string) => {
+    emittedRef.current = next;
     onChangeRef.current(next);
   }, []);
 
+  const withView = useCallback((fn: (view: EditorView) => void) => {
+    const view = cmRef.current?.view;
+    if (!view || disabled || view.composing) return false;
+    syncTableSelection(view);
+    fn(view);
+    return true;
+  }, [disabled]);
+
   useImperativeHandle(ref, () => ({
     wrapSelection(before, after = before) {
-      const view = cmRef.current?.view;
-      if (!view) return;
-      applyWrap(view, before, after);
+      withView((view) => dispatchMarkdownEdit(view, planToggleWrap(view.state, before, after)));
     },
     insertAtCursor(text, cursorOffset) {
-      const view = cmRef.current?.view;
-      if (!view) return;
-      applyInsert(view, text, cursorOffset);
+      withView((view) => dispatchMarkdownEdit(view, planInsertAtSelection(view.state, text, cursorOffset)));
     },
     focus() {
       cmRef.current?.view?.focus();
@@ -253,38 +280,85 @@ export const NoteMarkdownEditor = forwardRef<
     setScrollRatio(ratio: number) {
       applyScrollRatio(cmRef.current?.view?.scrollDOM, ratio);
     },
-    getMarkdown() {
-      return cmRef.current?.view?.state.doc.toString();
-    },
     isComposing() {
       return composingRef.current;
     },
     setMarkdown(text) {
       const view = cmRef.current?.view;
       if (!view) return;
-      const current = view.state.doc.toString();
-      if (current === text) return;
-      const { from, to } = view.state.selection.main;
-      const nextLen = text.length;
-      applyEditorChange(view, {
-        changes: { from: 0, to: current.length, insert: text },
-        selection: EditorSelection.single(clampPos(nextLen, from), clampPos(nextLen, to)),
-      });
+      emittedRef.current = text;
+      applyExternalDocument(view, text, false);
     },
     revealCursor() {
       const view = cmRef.current?.view;
       if (!view) return;
       revealSelection(view);
     },
+    applyEdit(plan) {
+      return withView((view) => dispatchMarkdownEdit(view, plan(view.state)));
+    },
+    toggleHeading(level) {
+      withView((view) => toggleHeading(view, level));
+    },
+    toggleLinePrefix(kind) {
+      withView((view) => toggleLinePrefix(view, kind));
+    },
+    toggleWrap(before, after) {
+      withView((view) => toggleWrap(view, before, after));
+    },
+    insertCodeBlock() {
+      withView((view) => insertCodeBlock(view));
+    },
+    insertHr() {
+      withView((view) => insertHr(view));
+    },
+    insertTable() {
+      withView((view) => insertTable(view));
+    },
+    sourceLineAtTop() {
+      const view = cmRef.current?.view;
+      if (!view) return 1;
+      return sourceLineAtScrollTop(view);
+    },
+    scrollToSourceLine(line: number) {
+      const view = cmRef.current?.view;
+      if (!view) return;
+      const safe = Math.max(1, Math.min(view.state.doc.lines, Math.floor(line) || 1));
+      const top = view.lineBlockAt(view.state.doc.line(safe).from).top;
+      if (Math.abs(view.scrollDOM.scrollTop - top) < 1) return;
+      view.scrollDOM.scrollTop = top;
+    },
   }));
+
+  useEffect(() => {
+    const view = cmRef.current?.view;
+    if (!view) return;
+    const noteChanged = syncEpoch !== epochRef.current;
+    epochRef.current = syncEpoch;
+    const current = view.state.doc.toString();
+    if (!noteChanged && value === current) return;
+    // 父级还停在编辑器刚发出的文本，而文档已经又变了，不能把旧文本盖回去。
+    if (!noteChanged && value === emittedRef.current) return;
+    emittedRef.current = value;
+    applyExternalDocument(view, value, noteChanged);
+  }, [value, syncEpoch]);
 
   const extensions = useMemo(
     () => [
-      markdown(),
+      markdown({ base: markdownLanguage }),
+      // Tauri adds a style nonce to the document CSP. Without forwarding it,
+      // style-mod's entire CodeMirror stylesheet is blocked in native builds.
+      EditorView.cspNonce.of(document.querySelector<HTMLStyleElement>("style[nonce]")?.nonce || ""),
       EditorView.lineWrapping,
       drawSelection(),
       syntaxHighlighting(mdHighlight),
       chromeTheme,
+      ...(live ? markdownLivePreview() : []),
+      keymap.of([
+        { key: "Mod-s", run: view => { if (!disabled && !view.composing) onSaveRef.current?.(); return true; } },
+        { key: "Mod-b", run: view => { if (disabled || view.composing) return false; toggleWrap(view, "**"); return true; } },
+        { key: "Mod-i", run: view => { if (disabled || view.composing) return false; toggleWrap(view, "*"); return true; } },
+      ]),
       ...(mobile ? [mobileScrollTheme] : []),
       cmPlaceholder(placeholder || ""),
       ...(mobile
@@ -300,7 +374,11 @@ export const NoteMarkdownEditor = forwardRef<
           private readonly scrollEl: HTMLElement;
           constructor(view: EditorView) {
             this.scrollEl = view.scrollDOM;
-            this.onScroll = () => onScrollRatioRef.current?.(scrollRatioOf(this.scrollEl));
+            this.onScroll = () => {
+              onScrollRatioRef.current?.(scrollRatioOf(this.scrollEl));
+              const line = view.state.doc.lineAt(view.lineBlockAtHeight(this.scrollEl.scrollTop).from).number;
+              onScrollLineRef.current?.(line);
+            };
             this.scrollEl.addEventListener("scroll", this.onScroll, { passive: true });
           }
           destroy() {
@@ -311,23 +389,14 @@ export const NoteMarkdownEditor = forwardRef<
       EditorView.domEventHandlers({
         compositionstart() {
           composingRef.current = true;
-          bumpImeRef.current();
           return false;
         },
         compositionend() {
           composingRef.current = false;
-          bumpImeRef.current();
-          return false;
-        },
-        focus() {
-          focusedRef.current = true;
-          return false;
-        },
-        blur() {
-          focusedRef.current = false;
           return false;
         },
         drop(event) {
+          if (disabled) return false;
           const file = event.dataTransfer?.files?.[0];
           if (!file || !file.type.startsWith("image/")) return false;
           event.preventDefault();
@@ -335,6 +404,7 @@ export const NoteMarkdownEditor = forwardRef<
           return true;
         },
         paste(event) {
+          if (disabled) return false;
           const item = [...(event.clipboardData?.items || [])].find((it) => it.type.startsWith("image/"));
           if (!item) return false;
           const file = item.getAsFile();
@@ -345,25 +415,22 @@ export const NoteMarkdownEditor = forwardRef<
         },
       }),
     ],
-    [placeholder, mobile],
+    [placeholder, mobile, live, disabled],
   );
-
-  const viewText = cmRef.current?.view?.state.doc.toString();
-  const lockExternal = composingRef.current || focusedRef.current;
-  const cmValue = lockExternal ? (viewText ?? value) : value;
 
   return (
     <CodeMirror
       ref={cmRef}
-      className={"note-cm" + (mobile ? " is-mobile" : "")}
-      value={cmValue}
+      className={"note-cm" + (mobile ? " is-mobile" : "") + (live ? " is-live" : "")}
+      value={initialDocRef.current}
       height="100%"
       theme={theme === "light" ? "light" : "dark"}
       editable={!disabled}
+      readOnly={!!disabled}
       basicSetup={{
-        lineNumbers: !mobile,
+        lineNumbers: !mobile && !live,
         foldGutter: false,
-        highlightActiveLineGutter: !mobile,
+        highlightActiveLineGutter: !mobile && !live,
         highlightActiveLine: true,
         bracketMatching: true,
         closeBrackets: true,

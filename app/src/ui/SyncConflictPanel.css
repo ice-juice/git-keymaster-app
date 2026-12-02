@@ -1,0 +1,23 @@
+.sync-conflicts { margin: 16px 0; padding: 16px; border: 1px solid var(--accent); border-radius: 10px; }
+.sync-conflicts h3 { margin: 0 0 8px; font-size: 15px; }
+.sync-conflicts p { margin: 8px 0; font-size: 12px; line-height: 1.6; color: var(--text-soft); }
+.sync-conflict-actions, .sync-conflict-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sync-conflict-actions { font-size: 12px; }
+.sync-conflict-item { min-width: 0; margin: 16px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.sync-conflict-item legend { max-width: 100%; padding: 0 6px; font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.sync-conflict-reason { color: var(--red); font-size: 12px; margin-bottom: 8px; }
+.sync-conflict-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sync-conflict-version { min-width: 0; font-size: 12px; }
+.sync-conflict-version strong { display: flex; gap: 8px; align-items: center; }
+.sync-conflict-newer { color: var(--accent); font-size: 11px; }
+.sync-conflict-version dl { margin: 8px 0; }
+.sync-conflict-version dl > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); padding: 4px; gap: 6px; }
+.sync-conflict-version dt { color: var(--text-soft); }
+.sync-conflict-version dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sync-conflict-diff { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 4px; }
+.sync-conflict-choices label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+@media (max-width: 600px) {
+  .sync-conflicts { padding: 10px; }
+  .sync-conflict-versions { grid-template-columns: minmax(0, 1fr); }
+  .sync-conflict-version + .sync-conflict-version { border-top: 1px solid var(--border); padding-top: 8px; }
+}

@@ -13,6 +13,9 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
+  Heading5,
+  Heading6,
   ImagePlus,
   Italic,
   Link,
@@ -33,9 +36,9 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ingestNoteImage, NoteDraftBanner, NotePreview, notePlainStats, NoteTagEditor } from "./Notes.shared";
-import { GroupReorderButtons } from "../ui/GroupReorderButtons";
-import { moveGroupNames } from "../ui/groupOrder";
+import { GroupMenuList } from "../ui/GroupMenu";
 import { NoteMarkdownEditor } from "../ui/NoteMarkdownEditor";
+import type { HeadingLevel } from "../ui/markdownCommands";
 import { useOverlayBack } from "../shared/mobileBack";
 import type { NotesModel, NotesViewLayout } from "../shared/hooks/useNotesModel";
 
@@ -67,12 +70,13 @@ export function NoteMobileEditor({
   const isPreview = layout === "preview";
   const isSplit = layout === "split";
   const showSource = layout !== "preview";
-  const showPreview = layout !== "edit";
+  const showPreview = layout === "preview" || layout === "split";
   const currentGroup = (m.draft.group || "").trim();
   const matchedGroup = m.groups.find((g) => g.name === currentGroup);
   const [imeInset, setImeInset] = useState(0);
   const wasPreviewRef = useRef(isPreview);
   const layoutOptions: { id: NotesViewLayout; label: string; icon: typeof FileCode2 }[] = [
+    { id: "live", label: t("notes.layoutLive"), icon: Type },
     { id: "edit", label: t("notes.layoutEdit"), icon: FileCode2 },
     { id: "split", label: t("notes.layoutSplit"), icon: Rows2 },
     { id: "preview", label: t("notes.layoutPreview"), icon: Eye },
@@ -126,10 +130,13 @@ export function NoteMobileEditor({
     }
   }
 
-  const headingOptions: { id: "h1" | "h2" | "h3"; label: string; icon: typeof Heading1; insert: string }[] = [
-    { id: "h1", label: t("notes.tbH1"), icon: Heading1, insert: "\n# " },
-    { id: "h2", label: t("notes.tbH2"), icon: Heading2, insert: "\n## " },
-    { id: "h3", label: t("notes.tbH3"), icon: Heading3, insert: "\n### " },
+  const headingOptions: { id: string; label: string; icon: typeof Heading1; level: HeadingLevel }[] = [
+    { id: "h1", label: t("notes.tbH1"), icon: Heading1, level: 1 },
+    { id: "h2", label: t("notes.tbH2"), icon: Heading2, level: 2 },
+    { id: "h3", label: t("notes.tbH3"), icon: Heading3, level: 3 },
+    { id: "h4", label: t("notes.tbH4"), icon: Heading4, level: 4 },
+    { id: "h5", label: t("notes.tbH5"), icon: Heading5, level: 5 },
+    { id: "h6", label: t("notes.tbH6"), icon: Heading6, level: 6 },
   ];
 
   function placeHeadingMenu() {
@@ -151,12 +158,10 @@ export function NoteMobileEditor({
     });
   }
 
-  function insertHeading(text: string) {
-    m.insertAtCursor(text);
+  function insertHeading(level: HeadingLevel) {
+    m.editorRef.current?.toggleHeading(level);
     setHeadingOpen(false);
   }
-
-  const MD_TABLE = "|  |  |  |\n| --- | --- | --- |\n|  |  |  |";
 
   return (
     <div className="m-note-mobile-editor">
@@ -266,7 +271,7 @@ export function NoteMobileEditor({
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                   e.preventDefault();
-                  if (isPreview) m.setMobileTab("edit");
+                  if (isPreview) m.setMobileTab("live");
                   m.editorRef.current?.focus();
                 }}
               />
@@ -304,13 +309,15 @@ export function NoteMobileEditor({
             }}
           >
             <NoteMarkdownEditor
-              key={m.draft.id ?? "new"}
               ref={m.editorRef}
               value={m.draft.markdown}
+              syncEpoch={m.editorEpoch}
               onChange={(markdown) => m.updateDraft({ markdown })}
               placeholder={t("notes.sourcePlaceholder")}
               disabled={m.writesLocked}
               mobile
+              live={layout === "live"}
+              onSave={() => void m.saveCurrentNote()}
               onImageFile={(file) => ingestNoteImage(m, file)}
             />
           </div>
@@ -376,7 +383,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbTable")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.insertAtCursor(`\n${MD_TABLE}`, 3);
+                m.editorRef.current?.insertTable();
               }}
             >
               <Table2 size={16} />
@@ -392,7 +399,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbBold")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.wrapSelection("**");
+                m.editorRef.current?.toggleWrap("**");
               }}
             >
               <Bold size={16} />
@@ -404,7 +411,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbItalic")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.wrapSelection("*");
+                m.editorRef.current?.toggleWrap("*");
               }}
             >
               <Italic size={16} />
@@ -416,7 +423,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbStrike")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.wrapSelection("~~");
+                m.editorRef.current?.toggleWrap("~~");
               }}
             >
               <Strikethrough size={16} />
@@ -432,7 +439,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbUl")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.insertAtCursor("\n- ");
+                m.editorRef.current?.toggleLinePrefix("ul");
               }}
             >
               <List size={16} />
@@ -444,7 +451,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbOl")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.insertAtCursor("\n1. ");
+                m.editorRef.current?.toggleLinePrefix("ol");
               }}
             >
               <ListOrdered size={16} />
@@ -456,7 +463,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbTask")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.insertAtCursor("\n- [ ] ");
+                m.editorRef.current?.toggleLinePrefix("task");
               }}
             >
               <ListChecks size={16} />
@@ -472,7 +479,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbQuote")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.insertAtCursor("\n> ");
+                m.editorRef.current?.toggleLinePrefix("quote");
               }}
             >
               <Quote size={16} />
@@ -484,7 +491,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbCode")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.wrapSelection("\n```\n", "\n```\n");
+                m.editorRef.current?.insertCodeBlock();
               }}
             >
               <Code size={16} />
@@ -496,7 +503,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbHr")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.insertAtCursor("\n\n---\n\n");
+                m.editorRef.current?.insertHr();
               }}
             >
               <Minus size={16} />
@@ -508,7 +515,7 @@ export function NoteMobileEditor({
               aria-label={t("notes.tbLink")}
               onPointerDown={(e) => {
                 e.preventDefault();
-                m.wrapSelection("[", "](url)");
+                m.editorRef.current?.toggleWrap("[", "](url)");
               }}
             >
               <Link size={16} />
@@ -549,7 +556,7 @@ export function NoteMobileEditor({
                       className="m-acc-heading-item"
                       onPointerDown={(e) => {
                         e.preventDefault();
-                        insertHeading(item.insert);
+                        insertHeading(item.level);
                       }}
                     >
                       <Icon size={14} />
@@ -644,58 +651,36 @@ export function NoteMobileEditor({
             <div className="m-note-sheet-head">
               <div className="m-note-sheet-title">{t("group.title")}</div>
             </div>
+            <GroupMenuList
+              items={[
+                { key: "", label: t("group.none") },
+                ...m.groups.map((g) => ({
+                  key: g.name,
+                  label: g.name,
+                  color: g.color,
+                  sortable: true,
+                })),
+              ]}
+              value={m.draft.group || ""}
+              onSelect={(key) => {
+                m.updateDraft({ group: key || undefined });
+                setGroupPickerOpen(false);
+              }}
+              onReorder={
+                m.writesLocked
+                  ? undefined
+                  : (names) => {
+                      if (names.length) void m.reorderGroups(names);
+                    }
+              }
+            />
             <div className="m-note-group-options">
-              <button
-                type="button"
-                className={"m-note-group-option is-plain" + (!m.draft.group ? " on" : "")}
-                onClick={() => {
-                  m.updateDraft({ group: undefined });
-                  setGroupPickerOpen(false);
-                }}
-              >
-                <span>{t("group.none")}</span>
-                {!m.draft.group && <Check size={16} />}
-              </button>
-              {m.groups.map((g, idx) => {
-                const showOrder = !m.writesLocked && m.groups.length > 1;
-                return (
-                  <div
-                    key={g.name}
-                    className={"m-note-group-option" + (m.draft.group === g.name ? " on" : "")}
-                  >
-                    <button
-                      type="button"
-                      className="group-menu-item-pick"
-                      onClick={() => {
-                        m.updateDraft({ group: g.name });
-                        setGroupPickerOpen(false);
-                      }}
-                    >
-                      <span className="note-group-menu-main">
-                        {g.color && <span className="group-tab-dot" style={{ background: g.color }} />}
-                        <span>{g.name}</span>
-                      </span>
-                      {m.draft.group === g.name && !showOrder && <Check size={16} />}
-                    </button>
-                    {showOrder ? (
-                      <GroupReorderButtons
-                        canUp={idx > 0}
-                        canDown={idx < m.groups.length - 1}
-                        onMove={(action) => {
-                          const next = moveGroupNames(m.groups.map((item) => item.name), g.name, action);
-                          if (next) void m.reorderGroups(next);
-                        }}
-                      />
-                    ) : null}
-                  </div>
-                );
-              })}
               <button
                 type="button"
                 className="m-note-group-option is-create"
                 onClick={() => {
                   setGroupPickerOpen(false);
-                  m.setGroupDlg(true);
+                  m.setGroupDlg({ mode: "create" });
                 }}
               >
                 <Plus size={16} />

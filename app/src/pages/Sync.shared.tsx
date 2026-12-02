@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   Cloud,
-  CloudUpload,
-  CloudDownload,
   RefreshCw,
   Shield,
   FileArchive,
@@ -21,32 +19,46 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   api,
   errMessage,
+  errCode,
+  syncConflictsFromError,
+  type TotpSyncConflict,
+  type SyncConflictResolution,
   type S3Config,
   type CloudSyncStatus,
-  type SyncResult,
   type BackupSummary,
   type AutoSyncSettings,
   type BlobSyncProgress,
   type CloudSnapshot,
 } from "../lib/ipc";
 import { PageHead, Card, Badge, FieldLabel, ConfirmDialog, ErrorDialog } from "../ui/common";
+import { OptionSelect } from "../ui/OptionSelect";
 import { ReauthDialog } from "../ui/ReauthDialog";
 import { S3SetupGuide, S3GuideButton, type S3GuideProvider } from "../ui/S3SetupGuide";
 import { encodeS3ConfigPayload, importS3ConfigFromPicker } from "../lib/s3ConfigPick";
 import { firstS3ConfigJson, scanQrWithCamera } from "../lib/qrCapture";
 import { useApp } from "../store";
 import { useOverlayBack } from "../shared/mobileBack";
+import {
+  AUTO_SYNC_PRESETS,
+  autoSyncMinutesFromOption,
+  autoSyncSelectValue,
+} from "../shared/autoSyncPresets";
 import { can } from "../platform/capabilities";
+import { SyncConflictPanel } from "../ui/SyncConflictPanel";
 
 type S3AuthIntent = "export" | "share" | "reveal";
 
-const AUTO_PRESETS: { labelKey: string; minutes: number }[] = [
-  { labelKey: "syncPage.intervalOff", minutes: 0 },
-  { labelKey: "syncPage.interval15", minutes: 15 },
-  { labelKey: "syncPage.interval30", minutes: 30 },
-  { labelKey: "syncPage.interval60", minutes: 60 },
-  { labelKey: "syncPage.interval120", minutes: 120 },
-];
+function BackupCoverage({ summary }: { summary: BackupSummary }) {
+  const { t } = useTranslation();
+  return <div className="backup-coverage" style={{ marginTop: 8, lineHeight: 1.6 }}>
+    <div>{t("securityBackup.coverage", {
+      accounts: summary.accountCount, totp: summary.totpCount, files: summary.fileCount,
+      notes: summary.noteCount, blobs: summary.blobCount, locker: summary.lockerCount,
+    })}</div>
+    <div>{t("securityBackup.verifyHint")}</div>
+    {!summary.lockerRemoteFilesIncluded && <div role="note">{t("securityBackup.remoteExcluded")}</div>}
+  </div>;
+}
 
 export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   const { t } = useTranslation();
@@ -69,8 +81,10 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [syncing, setSyncing] = useState<"push" | "pull" | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<TotpSyncConflict[]>([]);
+  const [savedConflict, setSavedConflict] = useState(false);
   const [configSaved, setConfigSaved] = useState(false);
   const [autoSync, setAutoSync] = useState<AutoSyncSettings | null>(null);
   const [savingAuto, setSavingAuto] = useState(false);
@@ -83,12 +97,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   const [shareQr, setShareQr] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [err, setErr] = useState("");
-  const [pendingConfirm, setPendingConfirm] = useState<
-    | { kind: "push" }
-    | { kind: "pull" }
-    | { kind: "restore"; id: string; at: string }
-    | null
-  >(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{ kind: "restore"; id: string; at: string } | null>(null);
   useOverlayBack(!!pendingConfirm, () => setPendingConfirm(null));
   useOverlayBack(!!s3Auth, () => setS3Auth(null));
   useOverlayBack(!!shareQr, () => setShareQr(null));
@@ -120,6 +129,10 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
       }
       setCloudStatus(page.status);
       setAutoSync(page.autoSync);
+      const lastMessage = page.autoSync.lastAutoSyncMessage || "";
+      const unresolved = (/2FA/.test(lastMessage) && /冲突|不同种子/.test(lastMessage) || /冲突内容已变化/.test(lastMessage)) && !/已保存到本机/.test(lastMessage);
+      setSavedConflict(unresolved);
+      if (unresolved) setSyncNotice(t("syncPage.failErr", { error: lastMessage }));
       setSnapshots(page.snapshots);
     } catch (e) {
       console.error(e);
@@ -162,10 +175,12 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let unlistenBlob: (() => void) | undefined;
-    listen<{ ok: boolean; message: string; syncedAt?: string }>("cloud-auto-sync", (ev) => {
+    listen<{ ok: boolean; message: string; syncedAt?: string; error?: unknown }>("cloud-auto-sync", (ev) => {
       const p = ev.payload;
       setSyncNotice(p.ok ? t("syncPage.okMsg", { message: p.message }) : t("syncPage.failErr", { error: p.message }));
       setBlobProgress(null);
+      const found = syncConflictsFromError(p.error);
+      if (found !== null || p.ok) setConflicts(found || []);
       void loadInitial();
     })
       .then((fn) => {
@@ -375,44 +390,34 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
     return true;
   }
 
-  function handlePush() {
+  async function runSyncNow(resolutions?: SyncConflictResolution[]) {
     if (!ensureConfigured()) return;
-    setPendingConfirm({ kind: "push" });
-  }
-
-  function handlePull() {
-    if (!ensureConfigured()) return;
-    setPendingConfirm({ kind: "pull" });
-  }
-
-  async function runPush() {
-    setSyncing("push");
+    setSyncing(true);
     setSyncNotice(null);
-    setPendingConfirm(null);
     try {
-      const res: SyncResult = await api.cloudSyncPush();
+      const res = resolutions ? await api.resolveCloudSyncConflicts(resolutions) : await api.runAutoSyncNow();
+      if (!res) {
+        setSyncNotice(t("syncConflict.notRun"));
+        return;
+      }
+      setConflicts([]);
+      setSavedConflict(false);
       setSyncNotice(t("syncPage.okMsg", { message: res.message }));
-      await refreshStatus();
-      await loadSnapshots();
-    } catch (e) {
-      setSyncNotice(t("syncPage.pushFail", { error: errMessage(e) }));
-    } finally {
-      setSyncing(null);
-    }
-  }
-
-  async function runPull() {
-    setSyncing("pull");
-    setSyncNotice(null);
-    setPendingConfirm(null);
-    try {
-      const res: SyncResult = await api.cloudSyncPull();
-      setSyncNotice(t("syncPage.pullOk", { message: res.message, identities: res.identityCount, keys: res.keyCount }));
+      const settings = await api.getAutoSyncSettings();
+      setAutoSync(settings);
       await refreshStatus();
     } catch (e) {
-      setSyncNotice(t("syncPage.pullFail", { error: errMessage(e) }));
+      setSyncNotice(t("syncPage.failErr", { error: errMessage(e) }));
+      const found = syncConflictsFromError(e);
+      if (found !== null) {
+        setConflicts(found);
+        setSavedConflict(found.length > 0);
+      } else if (errCode(e) === "SYNC_UPLOAD_PENDING") {
+        setConflicts([]);
+        setSavedConflict(false);
+      }
     } finally {
-      setSyncing(null);
+      setSyncing(false);
     }
   }
 
@@ -533,6 +538,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   }
 
   const statusLabel = (() => {
+    if (conflicts.length || savedConflict) return { text: t("syncConflict.pending"), cls: "warn" };
     if (!cloudStatus) return { text: t("syncPage.stChecking"), cls: "muted" };
     switch (cloudStatus.status) {
       case "synced":
@@ -551,6 +557,8 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
         return { text: t("syncPage.stNone"), cls: "muted" };
     }
   })();
+
+  const lastSyncAt = autoSync?.lastAutoSyncAt || cloudStatus?.remoteUpdatedAt || "";
 
   return (
     <div className="stack-lg">
@@ -573,30 +581,6 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
           }
           onCancel={() => setS3Auth(null)}
           onConfirm={confirmS3Auth}
-        />
-      )}
-      {pendingConfirm?.kind === "push" && (
-        <ConfirmDialog
-          title={t("syncPage.confirmPushTitle")}
-          message={t("syncPage.confirmPushMsg")}
-          detail={t("syncPage.confirmPushDetail")}
-          confirmLabel={t("syncPage.confirmPush")}
-          busy={syncing === "push"}
-          busyLabel={t("syncPage.pushing")}
-          onCancel={() => setPendingConfirm(null)}
-          onConfirm={() => void runPush()}
-        />
-      )}
-      {pendingConfirm?.kind === "pull" && (
-        <ConfirmDialog
-          title={t("syncPage.confirmPullTitle")}
-          message={t("syncPage.confirmPullMsg")}
-          detail={t("syncPage.confirmPullDetail")}
-          confirmLabel={t("syncPage.confirmPull")}
-          busy={syncing === "pull"}
-          busyLabel={t("syncPage.pulling")}
-          onCancel={() => setPendingConfirm(null)}
-          onConfirm={() => void runPull()}
         />
       )}
       {pendingConfirm?.kind === "restore" && (
@@ -704,14 +688,14 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                       color: cloudStatus?.remoteExists ? "var(--green)" : "var(--text-soft)",
                     }}
                   >
-                    {cloudStatus?.status === "checking" || (loadingStatus && !cloudStatus?.remoteExists)
+                    {conflicts.length || savedConflict ? t("syncConflict.pending") : loadingStatus
                       ? t("syncPage.checkingEllipsis")
                       : cloudStatus?.remoteExists
                         ? t("syncPage.ready")
                         : t("syncPage.needFirstPush")}
                   </div>
                   <div className="stat-card-sub">
-                    {cloudStatus?.status === "checking"
+                    {conflicts.length || savedConflict ? t("syncConflict.seedDiff") : loadingStatus
                       ? t("syncPage.readingManifest")
                       : cloudStatus?.headerReady
                         ? t("syncPage.headerOk")
@@ -723,10 +707,10 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 <div className="stat-card-title">{t("syncPage.lastSync")}</div>
                 <div className="stat-card-body">
                   <div className="stat-card-val" style={{ fontSize: 13, lineHeight: 1.4 }}>
-                    {cloudStatus?.remoteUpdatedAt ? new Date(cloudStatus.remoteUpdatedAt).toLocaleTimeString() : t("common.emDash")}
+                    {lastSyncAt ? new Date(lastSyncAt).toLocaleTimeString() : t("common.emDash")}
                   </div>
                   <div className="stat-card-sub">
-                    {cloudStatus?.remoteUpdatedAt ? new Date(cloudStatus.remoteUpdatedAt).toLocaleDateString() : t("syncPage.neverSync")}
+                    {lastSyncAt ? new Date(lastSyncAt).toLocaleDateString() : t("syncPage.neverSync")}
                   </div>
                 </div>
               </div>
@@ -760,6 +744,11 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               </div>
             )}
 
+            {conflicts.length > 0 && <SyncConflictPanel
+              key={JSON.stringify(conflicts.map(c => [c.id, c.local.version, c.remote.version]))}
+              conflicts={conflicts} busy={syncing || writesLocked}
+              onResolve={resolutions => void runSyncNow(resolutions)}
+            />}
             <div className="sync-action-bar">
               <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, flex: 1, minWidth: 180 }}>
                 {t("syncPage.statusHint")}
@@ -768,103 +757,58 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={writesLocked || syncing !== null || cloudStatus?.status === "unconfigured"}
-                  onClick={handlePush}
+                  disabled={syncing || cloudStatus?.status === "unconfigured"}
+                  onClick={() => void runSyncNow()}
                 >
-                  <CloudUpload size={14} />
-                  {syncing === "push" ? t("syncPage.pushingEnc") : t("syncPage.pushBtn")}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={syncing !== null || cloudStatus?.status === "unconfigured" || !cloudStatus?.remoteExists}
-                  onClick={handlePull}
-                >
-                  <CloudDownload size={14} />
-                  {syncing === "pull" ? t("syncPage.pullingSync") : t("syncPage.pullBtn")}
+                  <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
+                  {syncing ? t("syncPage.pullingSync") : savedConflict && !conflicts.length ? t("syncConflict.inspect") : t("syncPage.syncNow")}
                 </button>
               </div>
             </div>
           </Card>
 
           {/* 板块 2: 精简后的定时同步 */}
-          <Card
-            title={t("syncPage.autoTitle")}
-            actions={
-              <button
-                type="button"
-                className="btn ghost sm"
-                disabled={syncing !== null || cloudStatus?.status === "unconfigured"}
-                onClick={async () => {
-                  setSyncing("pull");
-                  setSyncNotice(null);
-                  try {
-                    const res = await api.runAutoSyncNow();
-                    setSyncNotice(
-                      res
-                        ? t("syncPage.okMsg", { message: res.message })
-                        : t("syncPage.okMsg", { message: t("syncPage.alreadyLatest") }),
-                    );
-                    await refreshStatus();
-                    await loadSnapshots();
-                  } catch (e) {
-                    setSyncNotice(t("syncPage.failErr", { error: errMessage(e) }));
-                  } finally {
-                    setSyncing(null);
-                  }
-                }}
-                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-              >
-                <RefreshCw size={12} className={syncing === "pull" ? "animate-spin" : ""} />
-                {t("syncPage.syncNow")}
-              </button>
-            }
-          >
+          <Card title={t("syncPage.autoTitle")}>
             <div className="stack">
-              <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
-                <div>
-                  <div style={{ fontSize: 11.5, fontWeight: 600 }}>{t("syncPage.period")}</div>
-                  <div className="muted" style={{ fontSize: 11, marginTop: 1 }}>
-                    {t("syncPage.periodHint")}
-                  </div>
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 600 }}>{t("syncPage.period")}</div>
+                <div className="muted" style={{ fontSize: 11, marginTop: 1 }}>
+                  {t("syncPage.periodHint")}
                 </div>
-                <div className="choice-row" style={{ margin: 0 }}>
-                  {AUTO_PRESETS.map((p) => {
-                    const on = (autoSync?.minutes ?? 30) === p.minutes;
-                    return (
-                      <button
-                        key={p.minutes}
-                        type="button"
-                        className={"choice" + (on ? " on" : "")}
-                        disabled={savingAuto}
-                        style={{ padding: "4px 9px", fontSize: 11 }}
-                        onClick={async () => {
-                          setSavingAuto(true);
-                          try {
-                            const minutes = await api.setAutoSyncMinutes(p.minutes);
-                            setAutoSync((prev) =>
-                              prev
-                                ? { ...prev, minutes }
-                                : {
-                                    minutes,
-                                    defaultMinutes: 30,
-                                    lastAutoSyncAt: null,
-                                    lastAutoSyncMessage: null,
-                                    syncAttachmentsWifiOnly: true,
-                                    syncAttachmentsManualOnly: false,
-                                  },
-                            );
-                          } catch (e) {
-                            setSyncNotice(t("syncPage.failErr", { error: errMessage(e) }));
-                          } finally {
-                            setSavingAuto(false);
-                          }
-                        }}
-                      >
-                        {t(p.labelKey)}
-                      </button>
-                    );
-                  })}
+                <div style={{ marginTop: 8, width: compact ? "100%" : 240, maxWidth: "100%" }}>
+                  <OptionSelect
+                    title={t("syncPage.period")}
+                    value={autoSyncSelectValue(autoSync?.minutes)}
+                    disabled={savingAuto}
+                    onChange={async (next) => {
+                      const picked = autoSyncMinutesFromOption(next);
+                      if (picked == null || (autoSync != null && autoSync.minutes === picked)) return;
+                      setSavingAuto(true);
+                      try {
+                        const minutes = await api.setAutoSyncMinutes(picked);
+                        setAutoSync((prev) =>
+                          prev
+                            ? { ...prev, minutes }
+                            : {
+                                minutes,
+                                defaultMinutes: 30,
+                                lastAutoSyncAt: null,
+                                lastAutoSyncMessage: null,
+                                syncAttachmentsWifiOnly: true,
+                                syncAttachmentsManualOnly: false,
+                              },
+                        );
+                      } catch (e) {
+                        setSyncNotice(t("syncPage.failErr", { error: errMessage(e) }));
+                      } finally {
+                        setSavingAuto(false);
+                      }
+                    }}
+                    options={AUTO_SYNC_PRESETS.map((p) => ({
+                      value: String(p.minutes),
+                      label: t(p.labelKey),
+                    }))}
+                  />
                 </div>
               </div>
               {autoSync?.lastAutoSyncAt && (
@@ -1338,6 +1282,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                   keys: exportResult.keyCount,
                   repos: exportResult.repoCount,
                 })}
+                <BackupCoverage summary={exportResult} />
               </div>
             )}
 
@@ -1406,6 +1351,8 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                   identities: importSuccess.identityCount,
                   keys: importSuccess.keyCount,
                 })}
+                <BackupCoverage summary={importSuccess} />
+                <div>{t("securityBackup.sshExplicit")}</div>
               </div>
             )}
 
@@ -1430,6 +1377,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                     keys: importSummary.keyCount,
                     repos: importSummary.repoCount,
                   })}
+                  <BackupCoverage summary={importSummary} />
                 </div>
               </div>
             )}

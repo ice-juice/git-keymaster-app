@@ -36,6 +36,12 @@ pub enum AppError {
     Serde(String),
     #[error("参数错误：{0}")]
     Invalid(String),
+    #[error("发现 2FA 同步冲突，请在云同步页面逐项选择本地、云端或两份都保留")]
+    SyncConflicts(Vec<crate::sync::conflicts::TotpSyncConflict>),
+    #[error("冲突内容已变化，请检查最新列表后重新选择；本次选择未应用")]
+    SyncConflictStale(Vec<crate::sync::conflicts::TotpSyncConflict>),
+    #[error("冲突选择已保存到本机，两端 2FA 已加密备份，但云端同步未完成：{0}；请点击立即同步重试")]
+    SyncUploadPending(String),
     #[error("正在从云端同步，请稍后再修改")]
     Busy,
     /// 当前平台不提供该能力（如移动端没有 ssh-agent / 本地 Git）。
@@ -64,6 +70,9 @@ impl AppError {
             AppError::Io(_) => "IO",
             AppError::Serde(_) => "SERDE",
             AppError::Invalid(_) => "INVALID",
+            AppError::SyncConflicts(_) => "SYNC_CONFLICT",
+            AppError::SyncConflictStale(_) => "SYNC_CONFLICT_STALE",
+            AppError::SyncUploadPending(_) => "SYNC_UPLOAD_PENDING",
             AppError::Busy => "BUSY",
             AppError::Unsupported(_) => "UNSUPPORTED_PLATFORM",
             AppError::Other(_) => "OTHER",
@@ -87,9 +96,12 @@ impl From<serde_json::Error> for AppError {
 impl Serialize for AppError {
     fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut st = s.serialize_struct("AppError", 2)?;
+        let mut st = s.serialize_struct("AppError", 3)?;
         st.serialize_field("code", self.code())?;
         st.serialize_field("message", &self.to_string())?;
+        if let Self::SyncConflicts(conflicts) | Self::SyncConflictStale(conflicts) = self {
+            st.serialize_field("conflicts", conflicts)?;
+        }
         st.end()
     }
 }

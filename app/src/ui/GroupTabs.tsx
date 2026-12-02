@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Layers, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { resolvePlatform } from "../platform/resolve";
@@ -10,22 +10,40 @@ function createLabelText(label: string | undefined, fallback: string) {
   return (label || fallback).replace(/^\+\s*/, "");
 }
 
+function visibleGroupChips(items: GroupTabItem[], value: string, hideZeroCount?: boolean) {
+  if (!hideZeroCount) return items;
+  return items.filter((item) => item.key === "全部" || item.key === value || (item.count ?? 0) > 0);
+}
+
 export function GroupTabs({
   items,
   value,
   onChange,
   onCreate,
   onReorder,
+  onEdit,
+  onDelete,
   createLabel,
   createDisabled,
+  trailing,
+  hideZeroCount,
+  wrapChips,
 }: {
   items: GroupTabItem[];
   value: string;
   onChange: (key: string) => void;
   onCreate?: () => void;
   onReorder?: (orderedKeys: string[]) => void;
+  onEdit?: (key: string) => void;
+  onDelete?: (key: string) => void;
   createLabel?: string;
   createDisabled?: boolean;
+  /** 移动端分组条右侧附加操作，紧挨「更多分组」按钮。 */
+  trailing?: ReactNode;
+  /** 计数为 0 的分组不进芯片条，仍留在「更多」里管理。 */
+  hideZeroCount?: boolean;
+  /** 芯片允许换行，不再靠渐隐裁掉末尾名称。 */
+  wrapChips?: boolean;
 }) {
   const isMobile = resolvePlatform() === "mobile";
 
@@ -37,8 +55,12 @@ export function GroupTabs({
         onChange={onChange}
         onCreate={onCreate}
         onReorder={onReorder}
+        onEdit={onEdit}
+        onDelete={onDelete}
         createLabel={createLabel}
         createDisabled={createDisabled}
+        trailing={trailing}
+        hideZeroCount={hideZeroCount}
       />
     );
   }
@@ -50,8 +72,12 @@ export function GroupTabs({
       onChange={onChange}
       onCreate={onCreate}
       onReorder={onReorder}
+      onEdit={onEdit}
+      onDelete={onDelete}
       createLabel={createLabel}
       createDisabled={createDisabled}
+      hideZeroCount={hideZeroCount}
+      wrapChips={wrapChips}
     />
   );
 }
@@ -62,19 +88,28 @@ function DesktopGroupTabs({
   onChange,
   onCreate,
   onReorder,
+  onEdit,
+  onDelete,
   createLabel,
   createDisabled,
+  hideZeroCount,
+  wrapChips,
 }: {
   items: GroupTabItem[];
   value: string;
   onChange: (key: string) => void;
   onCreate?: () => void;
   onReorder?: (orderedKeys: string[]) => void;
+  onEdit?: (key: string) => void;
+  onDelete?: (key: string) => void;
   createLabel?: string;
   createDisabled?: boolean;
+  hideZeroCount?: boolean;
+  wrapChips?: boolean;
 }) {
   const { t } = useTranslation();
   const trackRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [overflows, setOverflows] = useState(false);
   const [open, setOpen] = useState(false);
@@ -98,10 +133,12 @@ function DesktopGroupTabs({
     }
   }, [value]);
 
+  const chips = visibleGroupChips(items, value, hideZeroCount);
+
   return (
     <div className="group-tabs-bar">
-      <div className={"group-tabs-track" + (overflows ? " is-overflow" : "")} ref={trackRef}>
-        {items.map((item) => {
+      <div className={"group-tabs-track" + (wrapChips ? " is-wrap" : overflows ? " is-overflow" : "")} ref={trackRef}>
+        {chips.map((item) => {
           const on = item.key === value;
           return (
             <button
@@ -122,7 +159,7 @@ function DesktopGroupTabs({
       </div>
 
       {(overflows || items.length > 2) && (
-        <div className="group-tabs-more-wrap">
+        <div className="group-tabs-more-wrap" ref={moreRef}>
           <button
             type="button"
             className={"group-tabs-more" + (open ? " is-open" : "")}
@@ -134,7 +171,12 @@ function DesktopGroupTabs({
             <span>{t("group.more")}</span>
             <ChevronDown size={14} />
           </button>
-          <GroupMenuSurface open={open} onClose={() => setOpen(false)} title={t("group.openList")}>
+          <GroupMenuSurface
+            open={open}
+            onClose={() => setOpen(false)}
+            title={t("group.openList")}
+            anchorRef={moreRef}
+          >
             <GroupMenuList
               items={items}
               value={value}
@@ -143,6 +185,22 @@ function DesktopGroupTabs({
                 setOpen(false);
               }}
               onReorder={onReorder}
+              onEdit={
+                onEdit
+                  ? (key) => {
+                      setOpen(false);
+                      onEdit(key);
+                    }
+                  : undefined
+              }
+              onDelete={
+                onDelete
+                  ? (key) => {
+                      setOpen(false);
+                      onDelete(key);
+                    }
+                  : undefined
+              }
             />
           </GroupMenuSurface>
         </div>
@@ -168,16 +226,24 @@ function MobileGroupTabs({
   onChange,
   onCreate,
   onReorder,
+  onEdit,
+  onDelete,
   createLabel,
   createDisabled,
+  trailing,
+  hideZeroCount,
 }: {
   items: GroupTabItem[];
   value: string;
   onChange: (key: string) => void;
   onCreate?: () => void;
   onReorder?: (orderedKeys: string[]) => void;
+  onEdit?: (key: string) => void;
+  onDelete?: (key: string) => void;
   createLabel?: string;
   createDisabled?: boolean;
+  trailing?: ReactNode;
+  hideZeroCount?: boolean;
 }) {
   const { t } = useTranslation();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -192,10 +258,19 @@ function MobileGroupTabs({
     }
   }, [value]);
 
+  const chips = visibleGroupChips(items, value, hideZeroCount);
+  const barClass = [
+    "m-group-filter-bar",
+    hasMultiple ? "has-more" : "",
+    trailing ? "has-trailing" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className="m-group-filter-bar">
+    <div className={barClass}>
       <div className="m-group-track" ref={trackRef}>
-        {items.map((item) => {
+        {chips.map((item) => {
           const on = item.key === value;
           return (
             <button
@@ -228,17 +303,20 @@ function MobileGroupTabs({
         )}
       </div>
 
-      {hasMultiple && (
+      {(hasMultiple || trailing) && (
         <div className="m-group-more-box">
-          <button
-            type="button"
-            className={"m-group-more-btn" + (sheetOpen ? " is-open" : "")}
-            aria-label={t("group.openList")}
-            title={t("group.openList")}
-            onClick={() => setSheetOpen(true)}
-          >
-            <Layers size={15} />
-          </button>
+          {hasMultiple && (
+            <button
+              type="button"
+              className={"m-group-more-btn" + (sheetOpen ? " is-open" : "")}
+              aria-label={t("group.openList")}
+              title={t("group.openList")}
+              onClick={() => setSheetOpen(true)}
+            >
+              <Layers size={15} />
+            </button>
+          )}
+          {trailing}
         </div>
       )}
 
@@ -256,6 +334,22 @@ function MobileGroupTabs({
               setSheetOpen(false);
             }}
             onReorder={onReorder}
+            onEdit={
+              onEdit
+                ? (key) => {
+                    setSheetOpen(false);
+                    onEdit(key);
+                  }
+                : undefined
+            }
+            onDelete={
+              onDelete
+                ? (key) => {
+                    setSheetOpen(false);
+                    onDelete(key);
+                  }
+                : undefined
+            }
           />
           {onCreate && (
             <button

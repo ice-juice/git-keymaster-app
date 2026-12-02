@@ -74,6 +74,21 @@ export interface KeyInfo {
   encrypted: boolean | null;
   comment: string;
 }
+export interface GeneratedSshMaterial {
+  algorithm: string;
+  bits: number | null;
+  fingerprint: string;
+  publicOpenssh: string;
+  privateOpenssh: string;
+  passphrase: string;
+}
+export interface SaveGeneratedSshKeyArgs {
+  privateOpenssh: string;
+  publicOpenssh: string;
+  passphrase: string;
+  name?: string;
+  purposeIntent: string;
+}
 export interface KeyRecord {
   id: string;
   name: string;
@@ -86,6 +101,8 @@ export interface KeyRecord {
   sourcePath: string | null;
   deployedPath: string | null;
   importedAt: string;
+  /** 未挂接时的密钥标签：git / server / export。旧数据缺省为空。 */
+  purposeIntent?: string;
 }
 export interface RevealedKeyMaterial {
   publicOpenssh: string;
@@ -220,6 +237,9 @@ export interface Candidate {
 }
 export interface Inference {
   rewrittenUrl: string | null;
+  repoPath: string;
+  host: string | null;
+  isAlias: boolean;
   recommended: Candidate | null;
   candidates: Candidate[];
   needsProbe: boolean;
@@ -298,6 +318,10 @@ export interface CloneResult {
   identityName: string;
   mode: string;
 }
+export interface CloneProgress {
+  step: string;
+  percent: number | null;
+}
 export interface CloneOrInitArgs {
   url: string;
   destDir: string;
@@ -331,6 +355,14 @@ export interface BackupSummary {
   keyCount: number;
   repoCount: number;
   hasGithubPat: boolean;
+  accountCount: number;
+  totpCount: number;
+  fileCount: number;
+  noteCount: number;
+  blobCount: number;
+  lockerCount: number;
+  complete: boolean;
+  lockerRemoteFilesIncluded: boolean;
 }
 
 export interface S3Config {
@@ -360,6 +392,26 @@ export interface SyncResult {
   keyCount: number;
   repoCount: number;
   message: string;
+}
+
+export type SyncConflictChoice = "local" | "remote" | "both";
+export interface TotpSyncConflict {
+  id: string;
+  local: { entry: TotpEntry; version: string };
+  remote: { entry: TotpEntry; version: string };
+  newer: "local" | "remote" | null;
+}
+export interface SyncConflictResolution {
+  id: string;
+  localVersion: string;
+  remoteVersion: string;
+  choice: SyncConflictChoice;
+}
+
+export function syncConflictsFromError(error: unknown): TotpSyncConflict[] | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  if (error.code !== "SYNC_CONFLICT" && error.code !== "SYNC_CONFLICT_STALE") return null;
+  return "conflicts" in error && Array.isArray(error.conflicts) ? error.conflicts as TotpSyncConflict[] : [];
 }
 
 export interface AutoSyncSettings {
@@ -445,6 +497,15 @@ export interface NetworkProxy {
 }
 
 export interface ProxyTestResult {
+  proxyOk: boolean;
+  proxyMs: number | null;
+  proxyError: string | null;
+  egressOk: boolean;
+  egressIp: string | null;
+  egressLocation: string | null;
+  egressTimezone: string | null;
+  egressMs: number | null;
+  egressError: string | null;
   httpsOk: boolean;
   httpsMs: number | null;
   httpsError: string | null;
@@ -473,7 +534,11 @@ export const api = {
   vaultLock: () => invoke<void>("vault_lock"),
   changePassword: (oldPassword: string, newPassword: string) =>
     invoke<void>("change_password", { oldPassword, newPassword }),
-  rotateRecoveryKey: () => invoke<InitResult>("rotate_recovery_key"),
+  rotateRecoveryKey: (password: string) => invoke<{ token: string; recoveryKey: string; workspaceId: string }>("rotate_recovery_key", { password }),
+  commitRecoveryKey: (token: string, recoveryKey: string) => invoke<void>("commit_recovery_key", { token, recoveryKey }),
+  cancelRecoveryKey: (token: string) => invoke<void>("cancel_recovery_key", { token }),
+  resetAccessPasswordWithRecovery: (recoveryKey: string, newPassword: string) =>
+    invoke<void>("reset_access_password_with_recovery", { recoveryKey, newPassword }),
   getKdfInfo: () => invoke<KdfInfo>("get_kdf_info"),
   relaxKdfForMobile: (password: string) => invoke<KdfInfo>("relax_kdf_for_mobile", { password }),
   vaultTryGraceUnlock: () => invoke<boolean>("vault_try_grace_unlock"),
@@ -486,8 +551,8 @@ export const api = {
   setMobileBackgroundRun: (enabled: boolean) =>
     invoke<void>("set_mobile_background_run", { enabled }),
   mobileLeaveApp: (keepAlive: boolean) => invoke<void>("mobile_leave_app", { keepAlive }),
-  factoryReset: (confirmed: boolean, confirmPhrase: string) =>
-    invoke<{ steps: string[] }>("factory_reset", { confirmed, confirmPhrase }),
+  factoryReset: (confirmed: boolean, confirmPhrase: string, accessPassword?: string, recoveryKey?: string) =>
+    invoke<{ steps: string[] }>("factory_reset", { confirmed, confirmPhrase, accessPassword: accessPassword ?? null, recoveryKey: recoveryKey ?? null }),
   applyCloseChoice: (action: "tray" | "quit" | "cancel", remember: boolean) =>
     invoke<void>("apply_close_choice", { action, remember }),
   getClosePreference: () => invoke<"tray" | "quit" | null>("get_close_preference"),
@@ -516,6 +581,12 @@ export const api = {
 
   // write (M3)
   generateKey: (comment: string, name?: string) => invoke<KeyRecord>("generate_key", { comment, name }),
+  generateSshMaterial: (algorithm: string, bits: number | null, comment: string) =>
+    invoke<GeneratedSshMaterial>("generate_ssh_material", { algorithm, bits, comment }),
+  saveGeneratedSshKey: (args: SaveGeneratedSshKeyArgs) =>
+    invoke<KeyRecord>("save_generated_ssh_key", { args }),
+  setKeyPurposeIntent: (keyId: string, purposeIntent: string) =>
+    invoke<KeyRecord>("set_key_purpose_intent", { keyId, purposeIntent }),
   previewConfig: (entry: ManagedEntry) => invoke<ConfigPreview>("preview_config", { entry }),
   applyConfig: (entry: ManagedEntry) => invoke("apply_config", { entry }),
   createIdentity: (args: CreateIdentityArgs) => invoke<CreateIdentityResult>("create_identity", { args }),
@@ -532,10 +603,15 @@ export const api = {
     invoke<void>("abort_identity_draft", { args }),
   updateIdentity: (args: UpdateIdentityArgs) => invoke<Identity>("update_identity", { args }),
   deleteIdentity: (identityId: string) => invoke<void>("delete_identity", { identityId }),
+  deleteKey: (keyId: string) => invoke<void>("delete_key", { keyId }),
   revealKeyPassphrase: (password: string, keyId: string) =>
     invoke<string>("reveal_key_passphrase", { password, keyId }),
   revealKeyMaterial: (password: string, keyId: string) =>
     invoke<RevealedKeyMaterial>("reveal_key_material", { password, keyId }),
+  opensshRsaToPem: (privateOpenssh: string, passphrase: string) =>
+    invoke<string>("openssh_rsa_to_pem", { privateOpenssh, passphrase }),
+  exportVaultKeyPem: (password: string, keyId: string) =>
+    invoke<string>("export_vault_key_pem", { password, keyId }),
 
   // agent (M4)
   agentStatus: () => invoke<AgentStatus>("agent_status"),
@@ -630,6 +706,8 @@ export const api = {
   restoreCloudSnapshot: (snapshotId: string) =>
     invoke<SyncResult>("restore_cloud_snapshot", { snapshotId }),
   runAutoSyncNow: () => invoke<SyncResult | null>("run_auto_sync_now"),
+  resolveCloudSyncConflicts: (resolutions: SyncConflictResolution[]) =>
+    invoke<SyncResult>("resolve_cloud_sync_conflicts", { resolutions }),
   previewCloudRestore: (syncConfig: S3Config, recoveryKey: string) =>
     invoke<CloudRestorePreview>("preview_cloud_restore", { syncConfig, recoveryKey }),
     restoreFromCloud: (args: {
@@ -662,7 +740,8 @@ export const api = {
   totpAdd: (args: TotpUpsertArgs) => invoke<TotpEntry>("totp_add", { args }),
   totpUpdate: (args: TotpUpsertArgs) => invoke<TotpEntry>("totp_update", { args }),
   totpDelete: (id: string) => invoke<void>("totp_delete", { id }),
-  totpSaveGroups: (groups: GroupMeta[]) => invoke<void>("totp_save_groups", { groups }),
+  totpSaveGroups: (groups: GroupMeta[], remap?: GroupRemap | null) =>
+    invoke<void>("totp_save_groups", { groups, remap: remap ?? null }),
   totpGenerateCode: (id: string, password?: string) =>
     invoke<TotpCode>("totp_generate_code", { id, password: password ?? null }),
   totpParseUri: (uri: string) => invoke<ParsedTotpPreview>("totp_parse_uri", { uri }),
@@ -680,9 +759,12 @@ export const api = {
 
   accountList: () => invoke<{ entries: AccountEntry[]; groups: GroupMeta[] }>("account_list"),
   accountAdd: (args: AccountUpsertArgs) => invoke<AccountEntry>("account_add", { args }),
+  accountImageAdd: (args: { path?: string; bytes?: number[] }) =>
+    invoke<NoteAssetAddResult>("account_image_add", { path: args.path ?? null, bytes: args.bytes ?? null }),
   accountUpdate: (args: AccountUpsertArgs) => invoke<AccountEntry>("account_update", { args }),
   accountDelete: (id: string) => invoke<void>("account_delete", { id }),
-  accountSaveGroups: (groups: GroupMeta[]) => invoke<void>("account_save_groups", { groups }),
+  accountSaveGroups: (groups: GroupMeta[], remap?: GroupRemap | null) =>
+    invoke<void>("account_save_groups", { groups, remap: remap ?? null }),
   accountRevealPassword: (id: string, password?: string) =>
     invoke<AccountReveal>("account_reveal_password", { id, password: password ?? null }),
   accountTouch: (id: string) => invoke<void>("account_touch", { id }),
@@ -711,7 +793,71 @@ export const api = {
       password: password ?? null,
       attachmentId: attachmentId ?? null,
     }),
-  fileSaveGroups: (groups: GroupMeta[]) => invoke<void>("file_save_groups", { groups }),
+  fileReadBytes: (id: string, attachmentId?: string, password?: string) =>
+    invoke<number[]>("file_read_bytes", {
+      id,
+      attachmentId: attachmentId ?? null,
+      password: password ?? null,
+    }),
+  readPathBytes: (path: string) => invoke<number[]>("read_path_bytes", { path }),
+  writePathBytes: (path: string, bytes: number[]) => invoke<void>("write_path_bytes", { path, bytes }),
+  revealPath: (path: string) => invoke<void>("reveal_path", { path }),
+  fileSaveGroups: (groups: GroupMeta[], remap?: GroupRemap | null) =>
+    invoke<void>("file_save_groups", { groups, remap: remap ?? null }),
+
+  lockerList: () => invoke<{ entries: LockerEntry[] }>("locker_list"),
+  lockerPutFromPath: (path: string, opts?: LockerPutOpts) =>
+    invoke<LockerPutResult>("locker_put_from_path", { path, opts: opts ?? null }),
+  lockerPutBytes: (originalName: string, bytes: number[], opts?: LockerPutOpts) =>
+    invoke<LockerPutResult>("locker_put_bytes", { originalName, bytes, opts: opts ?? null }),
+  lockerPutFromVault: (entryId: string, attachmentId: string | null, password: string | undefined, opts?: LockerPutOpts) =>
+    invoke<LockerPutResult>("locker_put_from_vault", {
+      entryId,
+      attachmentId,
+      password: password ?? null,
+      opts: opts ?? null,
+    }),
+  lockerRevealCode: (id: string, password?: string) =>
+    invoke<{ code: string }>("locker_reveal_code", { id, password: password ?? null }),
+  lockerPull: (code: string, destPath: string, password?: string) =>
+    invoke<LockerPullResult>("locker_pull", { code, destPath, password: password ?? null }),
+  lockerPullById: (id: string, destPath: string, password?: string) =>
+    invoke<LockerPullResult>("locker_pull_by_id", { id, destPath, password: password ?? null }),
+  lockerPullBytes: (code: string, password?: string) =>
+    invoke<LockerPullBytesResult>("locker_pull_bytes", { code, password: password ?? null }),
+  lockerPullBytesById: (id: string, password?: string) =>
+    invoke<LockerPullBytesResult>("locker_pull_bytes_by_id", { id, password: password ?? null }),
+  lockerShare: (id: string, password?: string) =>
+    invoke<LockerShareResult>("locker_share", { id, password: password ?? null }),
+  lockerRevokeShare: (id: string) => invoke<void>("locker_revoke_share", { id }),
+  lockerDelete: (id: string) => invoke<void>("locker_delete", { id }),
+  lockerGetWorkerConfig: () => invoke<LockerWorkerConfig>("locker_get_worker_config"),
+  lockerSaveWorkerConfig: (baseUrl: string, secret?: string | null, clearSecret?: boolean) =>
+    invoke<LockerWorkerConfig>("locker_save_worker_config", {
+      baseUrl,
+      secret: secret ?? null,
+      clearSecret: clearSecret ?? false,
+    }),
+  lockerProbeWorker: (url: string) => invoke<LockerProbeResult>("locker_probe_worker", { url }),
+  lockerDeployStatus: () => invoke<LockerDeployProgress>("locker_deploy_status"),
+  lockerDeployStart: (method: LockerDeployMethod, token?: string | null) =>
+    invoke<LockerDeployProgress>("locker_deploy_start", {
+      method,
+      token: token ?? null,
+    }),
+  lockerDeploySelectAccount: (accountId: string) =>
+    invoke<LockerDeployProgress>("locker_deploy_select_account", { accountId }),
+  lockerDeployCancel: () => invoke<LockerDeployProgress>("locker_deploy_cancel"),
+  lockerClearApiToken: () => invoke<LockerWorkerConfig>("locker_clear_api_token"),
+
+  qrHistoryList: () => invoke<QrHistoryList>("qr_history_list"),
+  qrHistoryAdd: (kind: "scan" | "generate", text: string) =>
+    invoke<QrHistoryList>("qr_history_add", { kind, text }),
+  qrHistoryDelete: (kind: "scan" | "generate", id: string) =>
+    invoke<QrHistoryList>("qr_history_delete", { kind, id }),
+  qrHistoryClear: (kind: "scan" | "generate") => invoke<QrHistoryList>("qr_history_clear", { kind }),
+  qrHistoryImportLegacy: (scans: QrHistoryLegacyItem[], generations: QrHistoryLegacyItem[]) =>
+    invoke<QrHistoryList>("qr_history_import_legacy", { scans, generations }),
 
   noteList: () => invoke<NoteList>("note_list"),
   noteGetBody: (id: string) => invoke<NoteBody>("note_get_body", { id }),
@@ -719,12 +865,13 @@ export const api = {
   noteDelete: (id: string) => invoke<void>("note_delete", { id }),
   noteAssetAdd: (args: { path?: string; bytes?: number[] }) =>
     invoke<NoteAssetAddResult>("note_asset_add", { path: args.path ?? null, bytes: args.bytes ?? null }),
-  noteAssetGet: (hash: string) => invoke<string>("note_asset_get", { hash }),
-  noteSaveGroups: (groups: GroupMeta[]) => invoke<void>("note_save_groups", { groups }),
-  noteExport: (id: string, destPath: string, mode?: string) =>
-    invoke<void>("note_export", { id, destPath, mode: mode ?? null }),
-  noteExportContent: (id: string, mode?: string) =>
-    invoke<string>("note_export_content", { id, mode: mode ?? null }),
+  noteAssetGet: (hash: string, password?: string) => invoke<string>("note_asset_get", { hash, password: password ?? null }),
+  noteSaveGroups: (groups: GroupMeta[], remap?: GroupRemap | null) =>
+    invoke<void>("note_save_groups", { groups, remap: remap ?? null }),
+  noteExport: (id: string, destPath: string, mode?: string, password?: string) =>
+    invoke<void>("note_export", { id, destPath, mode: mode ?? null, password: password ?? null }),
+  noteExportContent: (id: string, mode?: string, password?: string) =>
+    invoke<string>("note_export_content", { id, mode: mode ?? null, password: password ?? null }),
   noteWriteExportFile: (destPath: string, bytes: number[]) =>
     invoke<void>("note_write_export_file", { destPath, bytes }),
 
@@ -733,6 +880,8 @@ export const api = {
   clipboardRead: () => invoke<string>("clipboard_read"),
   clipboardClear: () => invoke<void>("clipboard_clear"),
   getRevealSettings: () => invoke<RevealSettings>("get_reveal_settings"),
+  confirmEditAuth: (password?: string) =>
+    invoke<void>("confirm_edit_auth", { password: password ?? null }),
   setRevealGraceMinutes: (minutes: number) => invoke<number>("set_reveal_grace_minutes", { minutes }),
   setClipboardClearSeconds: (seconds: number) =>
     invoke<number>("set_clipboard_clear_seconds", { seconds }),
@@ -785,6 +934,11 @@ export interface GroupMeta {
   name: string;
   color?: string | null;
   sortOrder: number;
+}
+
+export interface GroupRemap {
+  from: string;
+  to?: string | null;
 }
 
 export interface TotpEntry {
@@ -856,6 +1010,119 @@ export interface FileUpdateArgs {
   addBytes?: FileBytesItem[];
 }
 
+export interface LockerShareMeta {
+  slug: string;
+  registeredAt: string;
+}
+
+export interface LockerEntry {
+  id: string;
+  name: string;
+  originalName: string;
+  mime?: string | null;
+  size: number;
+  createdAt: string;
+  expireAt?: string | null;
+  maxPulls?: number | null;
+  pullsLeft?: number | null;
+  share?: LockerShareMeta | null;
+}
+
+export interface LockerPutOpts {
+  name?: string;
+  ttlSecs?: number | null;
+  permanent?: boolean;
+  maxPulls?: number | null;
+  unlimitedPulls?: boolean;
+}
+
+export interface LockerPutResult {
+  id: string;
+  code: string;
+}
+
+export interface LockerPullResult {
+  id: string;
+  name: string;
+  originalName: string;
+  destPath: string;
+  pullsLeft?: number | null;
+  burned: boolean;
+}
+
+export interface LockerPullBytesResult {
+  id: string;
+  name: string;
+  originalName: string;
+  bytes: number[];
+  pullsLeft?: number | null;
+  burned: boolean;
+}
+
+export interface LockerShareResult {
+  url: string;
+  slug: string;
+}
+
+export type LockerDeployMethod = "apiToken" | "wrangler";
+
+export interface LockerWorkerConfig {
+  baseUrl: string;
+  workersDevUrl: string;
+  hasSecret: boolean;
+  hasApiToken: boolean;
+  tokenLast4: string;
+  lastMethod: LockerDeployMethod | "";
+}
+
+export interface LockerProbeCheck {
+  id: "health" | "download" | "gate" | string;
+  ok: boolean;
+  status?: number | null;
+  detail: string;
+}
+
+export interface LockerProbeResult {
+  ok: boolean;
+  url: string;
+  checks: LockerProbeCheck[];
+  hint?: string | null;
+}
+
+export interface LockerCfAccount {
+  id: string;
+  name: string;
+}
+
+export interface LockerDeployStep {
+  index: number;
+  name: string;
+  status: "pending" | "running" | "waiting" | "done" | "failed" | string;
+  detail: string;
+}
+
+export interface LockerDeployProgress {
+  running: boolean;
+  method: string;
+  currentStep: number;
+  totalSteps: number;
+  headline: string;
+  steps: LockerDeployStep[];
+  accounts: LockerCfAccount[];
+  waitingForAccount: boolean;
+  cancelable: boolean;
+  workersDevUrl: string;
+  currentUrl: string;
+  keptCustomAddress: boolean;
+  hasSecret: boolean;
+  error?: string | null;
+  finished: boolean;
+  note?: string | null;
+}
+
+/** 一键部署进度事件名。payload 即 `LockerDeployProgress`。 */
+export const LOCKER_DEPLOY_PROGRESS_EVENT = "locker-deploy-progress";
+
 export function entryAttachments(e: FileEntry): FileAttachment[] {
   if (e.attachments && e.attachments.length > 0) return e.attachments;
   if (e.sha256) {
@@ -891,6 +1158,24 @@ export interface NoteEntry {
 export interface NoteList {
   entries: NoteEntry[];
   groups: GroupMeta[];
+}
+
+export interface QrHistoryRecord {
+  id: string;
+  at: number;
+  text: string;
+  updatedAt: string;
+}
+
+export interface QrHistoryList {
+  scans: QrHistoryRecord[];
+  generations: QrHistoryRecord[];
+}
+
+export interface QrHistoryLegacyItem {
+  id: string;
+  at: number;
+  text: string;
 }
 
 export interface NoteBody {
@@ -931,6 +1216,7 @@ export interface AccountEntry {
   updatedAt: string;
   hasPassword?: boolean;
   extraFieldKeys?: string[];
+  imageHashes?: string[];
 }
 
 export interface AccountReveal {
@@ -996,6 +1282,8 @@ export interface RevealSettings {
   revealGraceMinutes: number;
   clipboardClearSeconds: number;
   accountHistoryLimit: number;
+  revealGraceActive?: boolean;
+  revealGraceRemainingSecs?: number;
 }
 
 export type ScreenCaptureCapability = "exclude" | "overlay" | "unsupported";
@@ -1062,4 +1350,5 @@ export interface AccountUpsertArgs {
   sortOrder?: number;
   totpRef?: string;
   extraFields?: Record<string, string>;
+  imageHashes?: string[];
 }

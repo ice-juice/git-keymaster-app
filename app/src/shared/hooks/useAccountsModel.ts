@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  adoptGeneratedTotp,
+  startTotpLiveClock,
+  totpTimeStep,
+  type TotpLiveCode,
+} from "../totpTime";
+import {
   api,
   errMessage,
   type AccountEntry,
@@ -9,10 +15,19 @@ import {
   type TotpEntry,
 } from "../../lib/ipc";
 import { copyWithClear, isNeedReauth, tryBiometricReauth } from "../../lib/secretsUi";
+import { existingRecordNeedsEditAuth } from "../../lib/editAuth";
 import { resolvePlatform } from "../../platform/resolve";
 import { resolvePlatformBrand, platformFamily } from "../../lib/accountInput";
 import { appendGroupIfNew, resolveGroupName } from "../../ui/GroupPicker";
-import { applyGroupOrder, sortGroups } from "../../ui/groupOrder";
+import { applyGroupOrder, removeGroupMeta, renameGroupMeta, sortGroups } from "../../ui/groupOrder";
+import type { GroupDialogState } from "../../ui/GroupDialog";
+import { compareAccountsInPlatform, tagsInAccounts } from "../accountList";
+import { maskAccountMiddle } from "../maskAccount";
+import {
+  getMaskAccountKeep,
+  getMaskAccountMiddle,
+  subscribePrefs,
+} from "../../lib/prefs";
 import type { ExtraFieldDraft } from "../../ui/AccountExtraFields";
 import { useApp } from "../../store";
 import { i18n } from "../../lib/i18n";
@@ -41,19 +56,26 @@ function initExtraDraft(value: AccountEditorState): AccountEditorState {
 }
 
 export function useAccountsModel() {
-  const { writesLocked } = useApp();
+  const { writesLocked, dataVersion } = useApp();
   const [entries, setEntries] = useState<AccountEntry[]>([]);
   const [groups, setGroups] = useState<GroupMeta[]>([]);
   const [totps, setTotps] = useState<TotpEntry[]>([]);
   const [builtins, setBuiltins] = useState<BuiltinIconInfo[]>([]);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("全部");
+  const [selectedTags, setSelectedTags] = useState<Record<string, string | null>>({});
+  const [userShown, setUserShown] = useState<Record<string, boolean>>({});
+  const [maskPref, setMaskPref] = useState(() => ({
+    enabled: getMaskAccountMiddle(),
+    keep: getMaskAccountKeep(),
+  }));
   const [err, setErr] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [reauth, setReauth] = useState<null | ((pw: string) => Promise<void>)>(null);
   const reauthCancel = useRef<(() => void) | null>(null);
   const [revealCfg, setRevealCfg] = useState({ grace: 5, clip: 20 });
   const [editor, setEditorRaw] = useState<AccountEditorState | null>(null);
+  const [imageViewer, setImageViewer] = useState<{ hashes: string[]; index: number } | null>(null);
 
   const setEditor = useCallback(
     (next: AccountEditorState | null | ((prev: AccountEditorState | null) => AccountEditorState | null)) => {
@@ -67,9 +89,15 @@ export function useAccountsModel() {
   const [editingPlatformModal, setEditingPlatformModal] = useState<null | { platform: string; icon?: string }>(null);
   const [historyFor, setHistoryFor] = useState<null | { id: string; items: HistoryMeta[]; shown?: Record<number, string> }>(null);
   const [pwShown, setPwShown] = useState<Record<string, string>>({});
-  const [totpShown, setTotpShown] = useState<Record<string, { code: string; remain: number; period: number }>>({});
+  const [totpShown, setTotpShown] = useState<Record<string, TotpLiveCode>>({});
+  const totpShownRef = useRef<Record<string, TotpLiveCode>>({});
+  const writeTotpShown = useCallback((next: Record<string, TotpLiveCode>) => {
+    totpShownRef.current = next;
+    setTotpShown(next);
+  }, []);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [groupDlg, setGroupDlg] = useState(false);
+  const [groupDlg, setGroupDlg] = useState<GroupDialogState | null>(null);
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
     platform: string;
@@ -87,7 +115,7 @@ export function useAccountsModel() {
 
   useEffect(() => {
     load().catch((e) => setErr(errMessage(e)));
-  }, [load]);
+  }, [load, dataVersion]);
 
   useEffect(() => {
     api
@@ -97,37 +125,18 @@ export function useAccountsModel() {
   }, []);
 
   useEffect(() => {
-    const t = window.setInterval(() => {
-      setTotpShown((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (const id of Object.keys(next)) {
-          const item = next[id];
-          if (item.remain <= 1) {
-            api
-              .totpGenerateCode(id)
-              .then((c) => {
-                setTotpShown((cur) => ({
-                  ...cur,
-                  [id]: { code: c.code, remain: c.remainingSeconds, period: c.period },
-                }));
-              })
-              .catch(() => {
-                setTotpShown((cur) => {
-                  const { [id]: _, ...rest } = cur;
-                  return rest;
-                });
-              });
-          } else {
-            next[id] = { ...item, remain: item.remain - 1 };
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-    }, 1000);
-    return () => window.clearInterval(t);
+    return subscribePrefs(() => {
+      setMaskPref({ enabled: getMaskAccountMiddle(), keep: getMaskAccountKeep() });
+    });
   }, []);
+
+  useEffect(() => {
+    return startTotpLiveClock({
+      read: () => totpShownRef.current,
+      write: writeTotpShown,
+      refresh: (id) => api.totpGenerateCode(id),
+    });
+  }, [writeTotpShown]);
 
   function triggerCopied(key: string) {
     setCopiedKey(key);
@@ -184,6 +193,8 @@ export function useAccountsModel() {
     }
   }
 
+  const allTags = useMemo(() => tagsInAccounts(entries), [entries]);
+
   const filtered = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return entries.filter((e) => {
@@ -197,6 +208,17 @@ export function useAccountsModel() {
     });
   }, [entries, q, group]);
 
+  function setPlatformTag(platform: string, tag: string | null) {
+    setSelectedTags((prev) => {
+      if ((prev[platform] ?? null) === tag) return prev;
+      return { ...prev, [platform]: tag };
+    });
+  }
+
+  function clearPlatformTags() {
+    setSelectedTags({});
+  }
+
   const platforms = useMemo(() => {
     const map = new Map<string, AccountEntry[]>();
     for (const e of filtered) {
@@ -206,14 +228,7 @@ export function useAccountsModel() {
       map.set(family, list);
     }
     for (const list of map.values()) {
-      list.sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        const ta = a.lastUsedAt || "";
-        const tb = b.lastUsedAt || "";
-        if (ta !== tb) return tb.localeCompare(ta);
-        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-        return a.username.localeCompare(b.username);
-      });
+      list.sort(compareAccountsInPlatform);
     }
     return [...map.values()]
       .map((list) => {
@@ -227,6 +242,25 @@ export function useAccountsModel() {
       })
       .sort((a, b) => a[0].localeCompare(b[0]));
   }, [filtered, builtins]);
+
+  async function openAccountEditor(entry: AccountEditorState) {
+    if (existingRecordNeedsEditAuth(entry.id)) {
+      const ok = await withAuth(async (p) => {
+        await api.confirmEditAuth(p);
+        return true;
+      });
+      if (ok !== true) return;
+    }
+    setEditor(entry);
+  }
+
+  async function openAccountImages(entry: AccountEntry) {
+    const hashes = (entry.imageHashes || []).filter(Boolean);
+    if (!hashes.length) return;
+    const revealed = await withAuth((p) => api.accountRevealPassword(entry.id, p));
+    if (!revealed) return;
+    setImageViewer({ hashes, index: 0 });
+  }
 
   async function revealPw(id: string) {
     const revealed = await withAuth((p) => api.accountRevealPassword(id, p));
@@ -263,17 +297,18 @@ export function useAccountsModel() {
   }
 
   async function revealLinkedTotp(totpId: string) {
-    const c = await withAuth((p) => api.totpGenerateCode(totpId, p));
-    if (c) setTotpShown((m) => ({ ...m, [totpId]: { code: c.code, remain: c.remainingSeconds, period: c.period } }));
+    const packed = await withAuth((p) => adoptGeneratedTotp(() => api.totpGenerateCode(totpId, p)));
+    if (packed) writeTotpShown({ ...totpShownRef.current, [totpId]: packed });
   }
 
   async function copyLinkedTotp(totpId: string) {
-    let item = totpShown[totpId];
-    if (!item) {
-      const c = await withAuth((p) => api.totpGenerateCode(totpId, p));
-      if (!c) return;
-      item = { code: c.code, remain: c.remainingSeconds, period: c.period };
-      setTotpShown((m) => ({ ...m, [totpId]: item }));
+    let item = totpShownRef.current[totpId];
+    const now = Date.now();
+    if (!item || item.step !== totpTimeStep(item.period, now)) {
+      const packed = await withAuth((p) => adoptGeneratedTotp(() => api.totpGenerateCode(totpId, p)));
+      if (!packed) return;
+      item = packed;
+      writeTotpShown({ ...totpShownRef.current, [totpId]: packed });
     }
     try {
       await copyWithClear(item.code.replace(/\s/g, ""));
@@ -323,7 +358,7 @@ export function useAccountsModel() {
         setErr(i18n.t("accounts.needUser"));
         return;
       }
-      if (!editor.id && !editor.password?.trim()) {
+      if (!editor.id && !editor.password) {
         setErr(i18n.t("accounts.needPassword"));
         return;
       }
@@ -344,11 +379,12 @@ export function useAccountsModel() {
       if (dup && !window.confirm(i18n.t("accounts.dupConfirm", { platform, username }))) {
         return;
       }
-      if (editor.id && editor.hasPassword === false && !editor.password?.trim()) {
+      if (editor.id && editor.hasPassword === false && !editor.password) {
         setErr(i18n.t("accounts.pwLostSave"));
         return;
       }
-      const cleanPassword = editor.password?.trim() || undefined;
+      // Password bytes belong to the external account; whitespace is significant.
+      const cleanPassword = editor.password || undefined;
       let extraFields: Record<string, string> | undefined;
       if (editor.extraFieldsDirty) {
         let draft = editor.extraFieldsDraft || [];
@@ -381,6 +417,7 @@ export function useAccountsModel() {
         pinned: editor.pinned,
         totpRef: editor.totpRef || undefined,
         extraFields,
+        imageHashes: editor.imageHashes ?? [],
       };
       if (editor.id) await api.accountUpdate(args);
       else await api.accountAdd(args);
@@ -393,12 +430,63 @@ export function useAccountsModel() {
     }
   }
 
+  function displayUsername(id: string, username: string) {
+    if (userShown[id] || !maskPref.enabled) return username;
+    return maskAccountMiddle(username, maskPref.keep, true);
+  }
+
+  function toggleUserShown(id: string) {
+    setUserShown((m) => {
+      const next = { ...m };
+      if (next[id]) delete next[id];
+      else next[id] = true;
+      return next;
+    });
+  }
+
   async function saveGroup(name: string, color: string | null) {
+    if (groupDlg?.mode === "edit") {
+      const oldName = groupDlg.name;
+      const next = renameGroupMeta(groups, oldName, name, color);
+      const remap = oldName !== name ? { from: oldName, to: name } : null;
+      await api.accountSaveGroups(next, remap);
+      setGroups(next);
+      if (remap) {
+        setEntries((prev) => prev.map((e) => (e.group === oldName ? { ...e, group: name } : e)));
+        if (group === oldName) setGroup(name);
+      }
+      setGroupDlg(null);
+      return;
+    }
     const next = [...groups, { name, color, sortOrder: groups.length }];
     await api.accountSaveGroups(next);
     setGroups(next);
     setGroup(name);
-    setGroupDlg(false);
+    setGroupDlg(null);
+  }
+
+  function requestDeleteGroup(name: string) {
+    if (writesLocked || !groups.some((g) => g.name === name)) return;
+    setPendingDeleteGroup(name);
+  }
+
+  async function confirmDeleteGroup() {
+    if (!pendingDeleteGroup) return;
+    const name = pendingDeleteGroup;
+    setBusy(true);
+    try {
+      const next = removeGroupMeta(groups, name);
+      await api.accountSaveGroups(next, { from: name, to: null });
+      setGroups(next);
+      setEntries((prev) => prev.map((e) => (e.group === name ? { ...e, group: undefined } : e)));
+      if (group === name) setGroup("未分组");
+      setPendingDeleteGroup(null);
+      setGroupDlg(null);
+    } catch (e) {
+      setErr(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function reorderGroups(orderedNames: string[]) {
@@ -515,6 +603,12 @@ export function useAccountsModel() {
     setQ,
     group,
     setGroup,
+    allTags,
+    selectedTags,
+    setPlatformTag,
+    clearPlatformTags,
+    userShown,
+    maskPref,
     err,
     setErr,
     collapsed,
@@ -524,6 +618,10 @@ export function useAccountsModel() {
     revealCfg,
     editor,
     setEditor,
+    imageViewer,
+    setImageViewer,
+    openAccountEditor,
+    openAccountImages,
     historyFor,
     setHistoryFor,
     pwShown,
@@ -533,6 +631,8 @@ export function useAccountsModel() {
     setGroupDlg,
     pendingDelete,
     setPendingDelete,
+    pendingDeleteGroup,
+    setPendingDeleteGroup,
     editingPlatformModal,
     setEditingPlatformModal,
     busy,
@@ -540,6 +640,8 @@ export function useAccountsModel() {
     tabs,
     expandAll: () => setCollapsed({}),
     collapseAll: () => setCollapsed(Object.fromEntries(platforms.map(([p]) => [p, true]))),
+    displayUsername,
+    toggleUserShown,
     copyUsername,
     revealPw,
     hidePw,
@@ -549,6 +651,8 @@ export function useAccountsModel() {
     revealEditorFields,
     saveEditor,
     saveGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
     reorderGroups,
     deleteEditorAccount,
     confirmDeleteEditorAccount,

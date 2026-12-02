@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, errMessage, type GroupMeta, type NoteEntry } from "../../lib/ipc";
 import { markdownToPdfBytes } from "../../lib/notePdf";
+import { withSensitiveAuthorization } from "../../lib/secureAssets";
 import { resolvePlatform } from "../../platform/resolve";
 import { appendGroupIfNew, resolveGroupName } from "../../ui/GroupPicker";
-import { applyGroupOrder, sortGroups } from "../../ui/groupOrder";
+import { applyGroupOrder, removeGroupMeta, renameGroupMeta, sortGroups } from "../../ui/groupOrder";
+import type { GroupDialogState } from "../../ui/GroupDialog";
 import type { NoteMarkdownEditorHandle } from "../../ui/NoteMarkdownEditor";
+import { planInsertAtSelection, planToggleWrap, type PlannedEdit } from "../../ui/markdownCommands";
 import { showAppToast } from "../../ui/Toast";
 import { i18n } from "../../lib/i18n";
 import { useApp } from "../../store";
@@ -26,10 +30,10 @@ export interface NoteDraftState {
   pinned: boolean;
 }
 
-export type NotesViewLayout = "split" | "edit" | "preview";
+export type NotesViewLayout = "live" | "split" | "edit" | "preview";
 export type NotesMobileTab = NotesViewLayout;
 
-const LAYOUT_KEY = "km.notes.viewLayout";
+const LAYOUT_KEY = "km.notes.viewLayout.v2";
 
 function emptyDraft(): NoteDraftState {
   return { title: "", markdown: "", tags: [], pinned: false };
@@ -38,11 +42,11 @@ function emptyDraft(): NoteDraftState {
 function readLayout(): NotesViewLayout {
   try {
     const v = localStorage.getItem(LAYOUT_KEY);
-    if (v === "edit" || v === "preview" || v === "split") return v;
+    if (v === "live" || v === "edit" || v === "preview" || v === "split") return v;
   } catch {
     /* ignore */
   }
-  return "split";
+  return "live";
 }
 
 function readOfflineDraft(id?: string): { draft: NoteDraftState; savedAt: string } | null {
@@ -99,16 +103,16 @@ function joinExportPath(dir: string, file: string): string {
 
 async function writeNoteExport(entry: NoteEntry, dest: string, format: NoteExportFormat) {
   if (format === "pdf") {
-    const markdown = await api.noteExportContent(entry.id, "md_inline");
+    const markdown = await withSensitiveAuthorization((password) => api.noteExportContent(entry.id, "md_inline", password));
     const pdf = await markdownToPdfBytes(entry.title.trim() || "note", markdown);
     await api.noteWriteExportFile(dest, Array.from(pdf));
     return;
   }
-  await api.noteExport(entry.id, dest, format);
+  await withSensitiveAuthorization((password) => api.noteExport(entry.id, dest, format, password));
 }
 
 export function useNotesModel() {
-  const { writesLocked } = useApp();
+  const { writesLocked, dataVersion } = useApp();
   const [entries, setEntries] = useState<NoteEntry[]>([]);
   const [groups, setGroups] = useState<GroupMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -118,18 +122,20 @@ export function useNotesModel() {
   const [group, setGroup] = useState("全部");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [viewLayout, setViewLayoutState] = useState<NotesViewLayout>(readLayout);
-  const [mobileTab, setMobileTab] = useState<NotesMobileTab>("edit");
+  const [mobileTab, setMobileTab] = useState<NotesMobileTab>("live");
   const [saving, setSaving] = useState(false);
   const [assetUploading, setAssetUploading] = useState(false);
   const [exportModal, setExportModal] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<NoteEntry | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [groupDlg, setGroupDlg] = useState(false);
+  const [groupDlg, setGroupDlg] = useState<GroupDialogState | null>(null);
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<string | null>(null);
   const [offlineDraft, setOfflineDraft] = useState<{ draft: NoteDraftState; savedAt: string } | null>(null);
   const [leaveConfirm, setLeaveConfirm] = useState<null | (() => void)>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const editorRef = useRef<NoteMarkdownEditorHandle | null>(null);
+  const [editorEpoch, setEditorEpoch] = useState(0);
   const savedRef = useRef({ title: "", markdown: "", group: undefined as string | undefined, tags: [] as string[], pinned: false });
   const draftTimer = useRef<number | null>(null);
   const dirtyRef = useRef(false);
@@ -150,7 +156,7 @@ export function useNotesModel() {
 
   useEffect(() => {
     load().catch((e) => setErr(errMessage(e)));
-  }, [load]);
+  }, [load, dataVersion]);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -222,20 +228,9 @@ export function useNotesModel() {
   }
 
   function updateDraft(patch: Partial<NoteDraftState>) {
-    setDraft((prev) => {
-      const next = { ...prev, ...patch };
-      draftRef.current = next;
-      return next;
-    });
-  }
-
-  function liveDraft(): NoteDraftState {
-    const current = draftRef.current;
-    const markdown = editorRef.current?.getMarkdown();
-    if (markdown === undefined || markdown === current.markdown) return current;
-    const next = { ...current, markdown };
+    const next = { ...draftRef.current, ...patch };
     draftRef.current = next;
-    return next;
+    setDraft(next);
   }
 
   useEffect(() => {
@@ -249,8 +244,8 @@ export function useNotesModel() {
   }, [draft, isDirty]);
 
   const saveCurrentNote = useCallback(async () => {
-    if (writesLocked || savingRef.current) return;
-    const snapshot = liveDraft();
+    if (writesLocked || savingRef.current) return false;
+    const snapshot = draftRef.current;
     const gen = ++saveGenRef.current;
     savingRef.current = true;
     setSaving(true);
@@ -258,7 +253,7 @@ export function useNotesModel() {
       const created = appendGroupIfNew(groups, snapshot.group);
       if (created) {
         await api.noteSaveGroups(created);
-        if (gen !== saveGenRef.current) return;
+        if (gen !== saveGenRef.current) return false;
         setGroups(created);
       }
       const groupName = resolveGroupName(created || groups, snapshot.group);
@@ -271,8 +266,8 @@ export function useNotesModel() {
         pinned: snapshot.pinned,
         markdown: snapshot.markdown,
       });
-      if (gen !== saveGenRef.current) return;
-      const latest = liveDraft();
+      if (gen !== saveGenRef.current) return false;
+      const latest = draftRef.current;
       const next = {
         ...latest,
         id: saved.id,
@@ -292,8 +287,10 @@ export function useNotesModel() {
       clearOfflineDraft(snapshot.id);
       if (saved.id !== snapshot.id) clearOfflineDraft(saved.id);
       await load();
+      return stillSame && gen === saveGenRef.current && draftRef.current === next;
     } catch (e) {
       if (gen === saveGenRef.current) setErr(errMessage(e));
+      return false;
     } finally {
       if (gen === saveGenRef.current) {
         savingRef.current = false;
@@ -312,6 +309,7 @@ export function useNotesModel() {
     if (id === activeId && (id !== null || !detailOpen)) return;
     const go = async () => {
       saveGenRef.current += 1;
+      setEditorEpoch((n) => n + 1);
       setOfflineDraft(null);
       setLeaveConfirm(null);
       if (!id) {
@@ -362,6 +360,7 @@ export function useNotesModel() {
   function createNote() {
     const open = () => {
       saveGenRef.current += 1;
+      setEditorEpoch((n) => n + 1);
       setLeaveConfirm(null);
       const d = emptyDraft();
       setActiveId(null);
@@ -370,7 +369,7 @@ export function useNotesModel() {
       setActiveBody("");
       rememberSaved(d);
       setDetailOpen(true);
-      setMobileTab("edit");
+      setMobileTab("live");
       const cached = readOfflineDraft();
       setOfflineDraft(cached);
     };
@@ -385,8 +384,19 @@ export function useNotesModel() {
     if (!offlineDraft) return;
     draftRef.current = offlineDraft.draft;
     setDraft(offlineDraft.draft);
-    editorRef.current?.setMarkdown(offlineDraft.draft.markdown);
     setOfflineDraft(null);
+  }
+
+  function applyEditorPlan(plan: (state: EditorState) => PlannedEdit) {
+    if (editorRef.current?.applyEdit(plan)) return;
+    const markdown = draftRef.current.markdown;
+    const state = EditorState.create({
+      doc: markdown,
+      selection: EditorSelection.single(markdown.length),
+    });
+    const edit = plan(state);
+    const next = state.update({ changes: edit.changes, selection: edit.selection }).state.doc.toString();
+    updateDraft({ markdown: next });
   }
 
   function discardOfflineDraft() {
@@ -395,19 +405,11 @@ export function useNotesModel() {
   }
 
   function insertAtCursor(text: string, cursorOffset?: number) {
-    if (editorRef.current) {
-      editorRef.current.insertAtCursor(text, cursorOffset);
-      return;
-    }
-    updateDraft({ markdown: `${draft.markdown}${draft.markdown.endsWith("\n") || !draft.markdown ? "" : "\n"}${text}` });
+    applyEditorPlan((state) => planInsertAtSelection(state, text, cursorOffset));
   }
 
   function wrapSelection(before: string, after = before) {
-    if (editorRef.current) {
-      editorRef.current.wrapSelection(before, after);
-      return;
-    }
-    updateDraft({ markdown: `${before}${draft.markdown}${after}` });
+    applyEditorPlan((state) => planToggleWrap(state, before, after));
   }
 
   async function persistGroupsIfNeeded(nextGroup?: string) {
@@ -587,11 +589,50 @@ export function useNotesModel() {
   }
 
   async function saveGroup(name: string, color: string | null) {
+    if (groupDlg?.mode === "edit") {
+      const oldName = groupDlg.name;
+      const next = renameGroupMeta(groups, oldName, name, color);
+      const remap = oldName !== name ? { from: oldName, to: name } : null;
+      await api.noteSaveGroups(next, remap);
+      setGroups(next);
+      if (remap) {
+        setEntries((prev) => prev.map((e) => (e.group === oldName ? { ...e, group: name } : e)));
+        if (group === oldName) setGroup(name);
+        if (draft.group === oldName) updateDraft({ group: name });
+      }
+      setGroupDlg(null);
+      return;
+    }
     const next = [...groups, { name, color, sortOrder: groups.length }];
     await api.noteSaveGroups(next);
     setGroups(next);
     setGroup(name);
-    setGroupDlg(false);
+    setGroupDlg(null);
+  }
+
+  function requestDeleteGroup(name: string) {
+    if (writesLocked || !groups.some((g) => g.name === name)) return;
+    setPendingDeleteGroup(name);
+  }
+
+  async function confirmDeleteGroup() {
+    if (!pendingDeleteGroup) return;
+    const name = pendingDeleteGroup;
+    setBusy(true);
+    try {
+      const next = removeGroupMeta(groups, name);
+      await api.noteSaveGroups(next, { from: name, to: null });
+      setGroups(next);
+      setEntries((prev) => prev.map((e) => (e.group === name ? { ...e, group: undefined } : e)));
+      if (group === name) setGroup("未分组");
+      if (draft.group === name) updateDraft({ group: undefined });
+      setPendingDeleteGroup(null);
+      setGroupDlg(null);
+    } catch (e) {
+      setErr(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function reorderGroups(orderedNames: string[]) {
@@ -609,9 +650,9 @@ export function useNotesModel() {
 
   async function confirmLeave(saveFirst: boolean) {
     const go = leaveConfirm;
+    if (saveFirst && !(await saveCurrentNote())) return;
     setLeaveConfirm(null);
-    if (saveFirst) await saveCurrentNote();
-    else rememberSaved(draft);
+    if (!saveFirst) rememberSaved(draft);
     await go?.();
   }
 
@@ -655,6 +696,8 @@ export function useNotesModel() {
     onEditorFocusLeave,
     pendingDelete,
     setPendingDelete,
+    pendingDeleteGroup,
+    setPendingDeleteGroup,
     err,
     setErr,
     busy,
@@ -667,6 +710,7 @@ export function useNotesModel() {
     setLeaveConfirm,
     detailOpen,
     editorRef,
+    editorEpoch,
     load,
     selectNote,
     createNote,
@@ -679,6 +723,8 @@ export function useNotesModel() {
     insertAtCursor,
     wrapSelection,
     saveGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
     reorderGroups,
     persistGroupsIfNeeded,
     restoreOfflineDraft,

@@ -55,6 +55,11 @@ jobs:
       - name: Check branding and packaging invariants
         run: node scripts/check-release-invariants.mjs --test
 
+      - name: Setup Node for embedded Worker
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -525,10 +530,6 @@ jobs:
         working-directory: app
         run: npm ci
 
-      - name: Update Tauri Icons from SVG
-        working-directory: app
-        run: npx tauri icon public/logo.svg
-
       - name: Init Xcode project if missing
         working-directory: app
         shell: bash
@@ -538,11 +539,25 @@ jobs:
             npx tauri ios init --ci
           fi
 
+      # 必须在 ios init 之后：init 会生成带默认 Tauri 图标的 AppIcon，
+      # 先跑 tauri icon 只会写 src-tauri/icons/，进不了 gen/apple。
+      - name: Update Tauri Icons from SVG
+        working-directory: app
+        run: npx tauri icon public/logo.svg
+
+      # tauri icon 只认 gen/apple/Assets.xcassets；init 若把 AppIcon 放进子目录，
+      # 这里必须再拷一次，否则 ipa 仍是默认 Tauri 标。
+      - name: Sync iOS AppIcon into Xcode asset catalog
+        run: node scripts/sync-ios-appicon.mjs
+
       - name: Prepare unified package branding
         run: node scripts/prepare-lang.mjs unified
 
       - name: Verify prepared branding
         run: node scripts/check-release-invariants.mjs --prepared unified
+
+      - name: Patch wry to skip iOS WebKit bundle lookup
+        run: node scripts/patch-wry-ios.mjs
 
       - name: Disable iOS code signing in Xcode project
         run: node scripts/disable-ios-signing.mjs

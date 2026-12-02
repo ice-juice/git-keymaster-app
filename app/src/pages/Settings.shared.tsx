@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { OnboardingSettingsCard } from "../ui/OnboardingSettingsCard";
+import { RecoveryKeyRotation } from "../ui/RecoveryKeyRotation";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { OptionSelect } from "../ui/OptionSelect";
 import { getVersion } from "@tauri-apps/api/app";
 import {
   Palette,
@@ -31,13 +34,22 @@ import {
   type UpdateCheckResult,
   type UpdateSource,
 } from "../lib/ipc";
-import { writeClipboard } from "../lib/clipboard";
 import { copyWithClear, isNeedReauth, tryBiometricReauth } from "../lib/secretsUi";
 import { notifyClipboardWatchChanged } from "../shared/clipboardWatch";
 import { useApp } from "../store";
 import { THEME_OPTIONS } from "../lib/theme";
-import { getNotesAutoSave, setNotesAutoSaveStored, UNLOCK_ANIM_STYLES } from "../lib/prefs";
+import {
+  getMaskAccountKeep,
+  getMaskAccountMiddle,
+  getNotesAutoSave,
+  setMaskAccountKeepStored,
+  setMaskAccountMiddleStored,
+  setNotesAutoSaveStored,
+  UNLOCK_ANIM_STYLES,
+} from "../lib/prefs";
+import { clampMaskKeep, MAX_MASK_KEEP, MIN_MASK_KEEP } from "../shared/maskAccount";
 import { PageHead, Card, FieldLabel, Badge, ErrorDialog } from "../ui/common";
+import { UpdateNotesDialog } from "../ui/UpdateNotesDialog";
 import { PatGuideDialog } from "../ui/PatGuideDialog";
 import { ReauthDialog } from "../ui/ReauthDialog";
 import { LanguageCard } from "../ui/LanguageCard";
@@ -215,12 +227,11 @@ export function GithubPatSettings({ writesLocked }: { writesLocked: boolean }) {
       <div className="field">
         <label className="field-label">{t("pat.platformLabel")}</label>
         <div className="row" style={{ flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-          <select
-            className="input"
+          <OptionSelect
+            title={t("pat.platformLabel")}
             value={provider}
-            style={{ flex: 1, minWidth: 160 }}
-            onChange={(e) => {
-              setProvider(e.target.value as GitProvider);
+            onChange={(next) => {
+              setProvider(next as GitProvider);
               setToken("");
               setRevealed(null);
               setPlain(false);
@@ -228,13 +239,11 @@ export function GithubPatSettings({ writesLocked }: { writesLocked: boolean }) {
               setMsg("");
               setErr("");
             }}
-          >
-            {PAT_PROVIDERS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {t(`pat.platform.${p.id}`)}
-              </option>
-            ))}
-          </select>
+            options={PAT_PROVIDERS.map((p) => ({
+              value: p.id,
+              label: t(`pat.platform.${p.id}`),
+            }))}
+          />
           <button type="button" className="btn ghost sm" onClick={() => setGuideOpen(true)}>
             {t("pat.guideOpen")}
           </button>
@@ -553,6 +562,9 @@ export function ClipboardWatchField() {
 
 export function FactoryResetPanel({ onDone }: { onDone: () => Promise<void> }) {
   const { t } = useTranslation();
+  const initialized = useApp(s => !!s.status?.initialized);
+  const [authKind, setAuthKind] = useState<"password" | "recovery">("password");
+  const [credential, setCredential] = useState("");
   const [stage, setStage] = useState<"idle" | "confirm">("idle");
   const [phrase, setPhrase] = useState("");
   const [busy, setBusy] = useState(false);
@@ -563,7 +575,9 @@ export function FactoryResetPanel({ onDone }: { onDone: () => Promise<void> }) {
     setErr("");
     setBusy(true);
     try {
-      const r = await api.factoryReset(true, phrase);
+      const r = await api.factoryReset(true, phrase,
+        authKind === "password" ? credential : undefined,
+        authKind === "recovery" ? credential : undefined);
       setSteps(r.steps);
       try {
         localStorage.removeItem("gam.theme");
@@ -574,6 +588,7 @@ export function FactoryResetPanel({ onDone }: { onDone: () => Promise<void> }) {
     } catch (e) {
       setErr(errMessage(e));
     } finally {
+      setCredential("");
       setBusy(false);
     }
   }
@@ -595,6 +610,14 @@ export function FactoryResetPanel({ onDone }: { onDone: () => Promise<void> }) {
           <div className="muted" style={{ fontSize: 12 }}>
             {t("factory.reconfirm")}
           </div>
+          {initialized && <>
+            <p className="callout danger">{t("securityFix.resetBackup", { defaultValue: "请先在独立位置保存并验证完整备份。此操作会删除本机保险库，包括文件和笔记附件。" })}</p>
+            <select className="input" value={authKind} disabled={busy} onChange={e => { setAuthKind(e.target.value as "password" | "recovery"); setCredential(""); }} aria-label={t("securityFix.resetAuth", { defaultValue: "清空前重新验证" })}>
+              <option value="password">{t("reauth.password")}</option>
+              <option value="recovery">{t("settings.recoveryCell")}</option>
+            </select>
+            <input className="input" type="password" autoComplete="off" value={credential} disabled={busy} onChange={e => setCredential(e.target.value)} aria-label={t("securityFix.resetAuth", { defaultValue: "清空前重新验证" })} />
+          </>}
           <input
             className="input"
             placeholder={t("factory.phrasePh")}
@@ -605,7 +628,7 @@ export function FactoryResetPanel({ onDone }: { onDone: () => Promise<void> }) {
             <button
               type="button"
               className="btn danger sm"
-              disabled={busy || phrase.trim() !== t("factory.phrase")}
+              disabled={busy || (initialized && !credential) || phrase.trim() !== t("factory.phrase")}
               onClick={run}
             >
               {busy ? t("factory.running") : t("factory.confirm")}
@@ -617,6 +640,7 @@ export function FactoryResetPanel({ onDone }: { onDone: () => Promise<void> }) {
               onClick={() => {
                 setStage("idle");
                 setPhrase("");
+                setCredential("");
                 setErr("");
               }}
             >
@@ -643,50 +667,6 @@ function formatWhen(iso: string | null | undefined, neverLabel: string): string 
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString();
-}
-
-function UpdateNotes({ notes }: { notes: string }) {
-  const blocks = notes
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
-    .filter((line, i, arr) => line.trim() !== "" || (i > 0 && arr[i - 1].trim() !== ""));
-
-  return (
-    <div className="update-notes">
-      {blocks.map((line, i) => {
-        const heading = line.match(/^#{2,3}\s+(.+)/);
-        if (heading) {
-          return (
-            <div key={i} className="update-notes-h">
-              {heading[1]}
-            </div>
-          );
-        }
-        const item = line.match(/^[-*]\s+(.+)/);
-        if (item) {
-          return (
-            <div key={i} className="update-notes-li">
-              {renderInline(item[1])}
-            </div>
-          );
-        }
-        return (
-          <div key={i} className="update-notes-p">
-            {renderInline(line)}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function renderInline(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    const bold = part.match(/^\*\*([^*]+)\*\*$/);
-    if (bold) return <strong key={i}>{bold[1]}</strong>;
-    return <span key={i}>{part}</span>;
-  });
 }
 
 const EMPTY_PROXY: NetworkProxy = {
@@ -779,7 +759,7 @@ export function NetworkProxyCard() {
     try {
       const r = await api.testNetworkProxy({ ...payload(), enabled: true });
       setTest(r);
-      setMsg(r.httpsOk ? t("proxy.httpsPass", { ms: r.httpsMs }) : t("proxy.httpsFail"));
+      setMsg("");
     } catch (e) {
       setErr(errMessage(e));
     } finally {
@@ -904,9 +884,37 @@ export function NetworkProxyCard() {
         </div>
 
         {test && (
-          <div className={"callout " + (test.httpsOk ? "good" : "warn")}>
-            <div>{test.httpsOk ? t("proxy.httpsOk", { ms: test.httpsMs }) : test.httpsError}</div>
-            {test.sshNote && <div>{test.sshNote}</div>}
+          <div className={"callout " + (test.egressOk ? "good" : "warn")}>
+            <div className="stack proxy-probe">
+              {!test.proxyOk && <div>{test.proxyError}</div>}
+              {test.proxyOk && !test.egressOk && <div>{test.egressError}</div>}
+              {test.egressOk && (
+                <>
+                  <div className="kv">
+                    <span className="muted">{t("proxy.ip")}</span>
+                    <span>{test.egressIp}</span>
+                  </div>
+                  <div className="kv">
+                    <span className="muted">{t("proxy.location")}</span>
+                    <span>{test.egressLocation || "—"}</span>
+                  </div>
+                  <div className="kv">
+                    <span className="muted">{t("proxy.timezone")}</span>
+                    <span>{test.egressTimezone || "—"}</span>
+                  </div>
+                  <div className="kv">
+                    <span className="muted">{t("proxy.elapsed")}</span>
+                    <span>{t("proxy.elapsedValue", { ms: test.egressMs ?? 0 })}</span>
+                  </div>
+                </>
+              )}
+              {test.proxyOk && (
+                <div>
+                  {test.httpsOk ? t("proxy.httpsOk", { ms: test.httpsMs }) : test.httpsError}
+                </div>
+              )}
+              {test.sshNote && <div>{test.sshNote}</div>}
+            </div>
           </div>
         )}
 
@@ -942,6 +950,7 @@ export function AboutUpdateCard() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
 
   async function loadPrefs() {
     const [src, last, auto] = await Promise.all([
@@ -960,7 +969,7 @@ export function AboutUpdateCard() {
   useEffect(() => {
     getVersion()
       .then(setVersion)
-      .catch(() => setVersion("1.9.1"));
+      .catch(() => setVersion("1.13.0"));
     loadPrefs().catch((e) => setErr(errMessage(e)));
   }, []);
 
@@ -1032,6 +1041,7 @@ export function AboutUpdateCard() {
       setResult(r);
       setVersion(r.currentVersion);
       setLastCheck(await api.getLastUpdateCheck());
+      setNotesOpen(!!r.available);
       setMsg(r.available ? t("update.found", { version: r.latestVersion }) : t("update.latest"));
     } catch (e) {
       setErr(errMessage(e));
@@ -1061,6 +1071,7 @@ export function AboutUpdateCard() {
     setBusy(true);
     try {
       await api.skipUpdateVersion(ver);
+      setNotesOpen(false);
       setMsg(t("update.skipped", { version: ver }));
     } catch (e) {
       setErr(errMessage(e));
@@ -1069,8 +1080,8 @@ export function AboutUpdateCard() {
     }
   }
 
-  const showInstall = !!result?.available && result.selfUpdateSupported;
-  const showManualOnly = !!result?.available && !result.selfUpdateSupported;
+  const canAuto = !!result?.available && !!result.selfUpdateSupported;
+  const manualUrl = result?.downloadUrl ?? null;
 
   return (
     <div className="stack-lg">
@@ -1103,32 +1114,32 @@ export function AboutUpdateCard() {
                 <strong>{t("update.newVersion", { version: result.latestVersion })}</strong>
                 {result.pubDate ? ` · ${formatWhen(result.pubDate, t("update.never"))}` : ""}
               </div>
-              {result.notes && <UpdateNotes notes={result.notes} />}
-              {showManualOnly && (
-                <div className="muted" style={{ marginTop: 8, fontSize: 12 }}>
-                  {t("update.manualOnly")}
-                </div>
-              )}
-              <div className="row" style={{ flexWrap: "wrap", marginTop: 8 }}>
-                {showInstall && (
-                  <button type="button" className="btn primary sm" disabled={installing} onClick={install}>
-                    {installing ? t("update.installing") : t("update.install")}
-                  </button>
-                )}
-                <button type="button" className="btn sm" disabled={busy} onClick={skip}>
-                  {t("update.skip")}
+              <div className="row" style={{ marginTop: 8 }}>
+                <button type="button" className="btn primary sm" onClick={() => setNotesOpen(true)}>
+                  {t("update.openUpdate")}
                 </button>
-                {result.downloadUrl && (
-                  <button
-                    type="button"
-                    className="btn ghost sm"
-                    onClick={() => api.openUrl(result.downloadUrl!)}
-                  >
-                    {t("update.manual")}
-                  </button>
-                )}
               </div>
             </div>
+          )}
+          {notesOpen && result?.available && (
+            <UpdateNotesDialog
+              version={result.latestVersion}
+              notes={result.notes ?? ""}
+              onClose={() => setNotesOpen(false)}
+              actions={{
+                canAuto,
+                manualUrl,
+                installing,
+                busy,
+                error: err || undefined,
+                note: canAuto ? undefined : t("update.manualOnly"),
+                onAuto: () => void install(),
+                onManual: () => {
+                  if (manualUrl) void api.openUrl(manualUrl);
+                },
+                onSkip: () => void skip(),
+              }}
+            />
           )}
         </div>
       </Card>
@@ -1453,10 +1464,11 @@ export function SettingsView() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const [newRecovery, setNewRecovery] = useState("");
   const [bio, setBio] = useState<BiometricStatus | null>(null);
   const [bioPw, setBioPw] = useState("");
   const [notesAutoSave, setNotesAutoSave] = useState(getNotesAutoSave);
+  const [maskAccount, setMaskAccount] = useState(getMaskAccountMiddle);
+  const [maskAccountKeep, setMaskAccountKeep] = useState(getMaskAccountKeep);
   const [allowScreenshots, setAllowScreenshots] = useState(false);
   const [screenshotCapability, setScreenshotCapability] = useState<ScreenCaptureCapability>("exclude");
 
@@ -1516,19 +1528,6 @@ export function SettingsView() {
     }
   }
 
-  async function rotate() {
-    setErr("");
-    setMsg("");
-    setBusy(true);
-    try {
-      const r = await api.rotateRecoveryKey();
-      setNewRecovery(r.recoveryKey);
-    } catch (e) {
-      setErr(errMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function toggleLaunch(enabled: boolean) {
     setErr("");
@@ -1609,6 +1608,7 @@ export function SettingsView() {
           {activeTab === "general" && (
             <>
               <LanguageCard />
+              <OnboardingSettingsCard />
 
               <Card title={t("settings.themeCard")}>
                 <div className="stack">
@@ -1830,6 +1830,45 @@ export function SettingsView() {
             <>
               <SecurityChecklistCard refreshNonce={checklistNonce} onJump={jumpToSetting} />
 
+              <Card title={t("settings.accountsCard")}>
+                <div className="field">
+                  <div className="between">
+                    <div>
+                      <FieldLabel name={t("settings.maskAccount")} tip={t("settings.maskAccountTip")} />
+                      <div className="hint">{t("settings.maskAccountHint")}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className={"switch" + (maskAccount ? "" : " off")}
+                      onClick={() => {
+                        const next = !maskAccount;
+                        setMaskAccount(next);
+                        setMaskAccountMiddleStored(next);
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <FieldLabel name={t("settings.maskAccountKeep")} tip={t("settings.maskAccountKeepTip")} />
+                  <div className="hint">{t("settings.maskAccountKeepHint")}</div>
+                  <div className="row" style={{ marginTop: 8, maxWidth: 160 }}>
+                    <input
+                      className="input"
+                      type="number"
+                      min={MIN_MASK_KEEP}
+                      max={MAX_MASK_KEEP}
+                      value={maskAccountKeep}
+                      disabled={!maskAccount}
+                      onChange={(e) => {
+                        const next = clampMaskKeep(Number(e.target.value));
+                        setMaskAccountKeep(next);
+                        setMaskAccountKeepStored(next);
+                      }}
+                    />
+                  </div>
+                </div>
+              </Card>
+
               <Card title={t("settings.graceTitle")}>
                 <div className="stack">
                   <div className="field">
@@ -2020,13 +2059,19 @@ export function SettingsView() {
                   <div className="field" id="setting-reveal-grace">
                     <FieldLabel name={t("settings.revealGrace")} tip={t("settings.revealGraceTip")} />
                     <div className="row" style={{ marginTop: 4 }}>
-                      <select className="input" style={{ width: 160 }} value={revealGrace} onChange={(e) => setRevealGrace(e.target.value)}>
-                        <option value="0">{t("settings.everyTime")}</option>
-                        <option value="1">{t("settings.min1")}</option>
-                        <option value="5">{t("settings.min5")}</option>
-                        <option value="15">{t("settings.min15")}</option>
-                        <option value="30">{t("settings.min30")}</option>
-                      </select>
+                      <OptionSelect
+                        title={t("settings.revealGrace")}
+                        style={{ width: 160 }}
+                        value={revealGrace}
+                        onChange={setRevealGrace}
+                        options={[
+                          { value: "0", label: t("settings.everyTime") },
+                          { value: "1", label: t("settings.min1") },
+                          { value: "5", label: t("settings.min5") },
+                          { value: "15", label: t("settings.min15") },
+                          { value: "30", label: t("settings.min30") },
+                        ]}
+                      />
                       <button
                         type="button"
                         className="btn primary sm"
@@ -2051,12 +2096,18 @@ export function SettingsView() {
                   <div className="field" id="setting-clipboard-clear">
                     <label className="field-label">{t("settings.clipClear")}</label>
                     <div className="row">
-                      <select className="input" style={{ width: 140 }} value={clipSec} onChange={(e) => setClipSec(e.target.value)}>
-                        <option value="0">{t("settings.clipNever")}</option>
-                        <option value="10">{t("settings.sec10")}</option>
-                        <option value="20">{t("settings.sec20")}</option>
-                        <option value="60">{t("settings.sec60")}</option>
-                      </select>
+                      <OptionSelect
+                        title={t("settings.clipClear")}
+                        style={{ width: 140 }}
+                        value={clipSec}
+                        onChange={setClipSec}
+                        options={[
+                          { value: "0", label: t("settings.clipNever") },
+                          { value: "10", label: t("settings.sec10") },
+                          { value: "20", label: t("settings.sec20") },
+                          { value: "60", label: t("settings.sec60") },
+                        ]}
+                      />
                       <button
                         type="button"
                         className="btn sm"
@@ -2075,11 +2126,17 @@ export function SettingsView() {
                   <div className="field">
                     <label className="field-label">{t("settings.histLimit")}</label>
                     <div className="row">
-                      <select className="input" style={{ width: 120 }} value={histLimit} onChange={(e) => setHistLimit(e.target.value)}>
-                        <option value="5">{t("settings.histN", { n: 5 })}</option>
-                        <option value="10">{t("settings.histN", { n: 10 })}</option>
-                        <option value="20">{t("settings.histN", { n: 20 })}</option>
-                      </select>
+                      <OptionSelect
+                        title={t("settings.histLimit")}
+                        style={{ width: 120 }}
+                        value={histLimit}
+                        onChange={setHistLimit}
+                        options={[
+                          { value: "5", label: t("settings.histN", { n: 5 }) },
+                          { value: "10", label: t("settings.histN", { n: 10 }) },
+                          { value: "20", label: t("settings.histN", { n: 20 }) },
+                        ]}
+                      />
                       <button
                         type="button"
                         className="btn sm"
@@ -2118,31 +2175,7 @@ export function SettingsView() {
                 </div>
               </Card>
 
-              <Card title={t("settings.rotateTitle")}>
-                <div className="stack">
-                  <div className="muted">{t("settings.rotateIntro")}</div>
-                  {newRecovery ? (
-                    <>
-                      <div className="callout danger">{t("settings.rotateOnce")}</div>
-                      <div className="reckey">{newRecovery}</div>
-                      <div className="row">
-                        <button className="btn sm" onClick={() => writeClipboard(newRecovery, true)}>
-                          {t("common.copy")}
-                        </button>
-                        <button className="btn ghost sm" onClick={() => setNewRecovery("")}>
-                          {t("settings.rotateSaved")}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <div>
-                      <button className="btn danger sm" disabled={busy} onClick={rotate}>
-                        {t("settings.rotateBtn")}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </Card>
+              <Card title={t("settings.rotateTitle")}><RecoveryKeyRotation /></Card>
             </>
           )}
 

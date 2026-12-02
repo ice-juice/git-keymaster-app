@@ -2,27 +2,105 @@ import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import Markdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { ArrowUpToLine, Check, ChevronDown, Columns2, Eye, FileCode2, Pin, Plus, Rows2, Save, Tag, Trash2, Type, X } from "lucide-react";
+import { ArrowUpToLine, Check, ChevronDown, Columns2, Eye, FileCode2, Maximize2, Minimize2, PanelLeft, Pin, Plus, Rows2, Save, Tag, Trash2, Type, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDangerDialog, Empty, ErrorDialog } from "../ui/common";
-import { GroupDialog } from "../ui/GroupDialog";
+import { GroupManageDialogs, groupManageHandlers } from "../ui/GroupDialog";
 import { GroupReorderButtons } from "../ui/GroupReorderButtons";
 import { GroupTabs } from "../ui/GroupTabs";
 import { moveGroupNames } from "../ui/groupOrder";
 import { MarkdownToolbar } from "../ui/MarkdownToolbar";
-import { applyScrollRatio, NoteMarkdownEditor, scrollRatioOf } from "../ui/NoteMarkdownEditor";
+import { NoteMarkdownEditor } from "../ui/NoteMarkdownEditor";
 import {
-  extractKmassetHashes,
   type NoteExportFormat,
   type NoteExportScope,
   type NotesModel,
   type NotesViewLayout,
 } from "../shared/hooks/useNotesModel";
 import { useOverlayBack } from "../shared/mobileBack";
-import { api } from "../lib/ipc";
+import { noteTagColor } from "../shared/tagColor";
 import type { NoteEntry } from "../lib/ipc";
 
-const assetCache = new Map<string, string>();
+import { readSensitiveAsset, subscribeSensitiveAssetsInvalidated } from "../lib/secureAssets";
+
+const SOURCE_LINE_BLOCKS = new Set([
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "ul",
+  "ol",
+  "li",
+  "blockquote",
+  "pre",
+  "table",
+  "hr",
+  "tr",
+]);
+
+type HastLike = {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  position?: { start?: { line?: number } };
+  children?: HastLike[];
+};
+
+/** 给预览里的块级元素标上源码行号，供对比模式对齐滚动。 */
+function rehypeSourceLine() {
+  return (tree: HastLike) => {
+    const walk = (node: HastLike) => {
+      if (node.type === "element" && node.tagName && SOURCE_LINE_BLOCKS.has(node.tagName)) {
+        const line = node.position?.start?.line;
+        if (line) {
+          node.properties = node.properties || {};
+          node.properties.dataSourceLine = String(line);
+        }
+      }
+      for (const child of node.children || []) walk(child);
+    };
+    walk(tree);
+  };
+}
+
+function previewLineNearTop(root: HTMLElement): number | null {
+  const nodes = root.querySelectorAll<HTMLElement>("[data-source-line]");
+  if (!nodes.length) return null;
+  const limit = root.getBoundingClientRect().top + 1;
+  let bestLine = Number(nodes[0].dataset.sourceLine) || 1;
+  let bestTop = Number.NEGATIVE_INFINITY;
+  nodes.forEach((el) => {
+    const line = Number(el.dataset.sourceLine);
+    if (!line) return;
+    const top = el.getBoundingClientRect().top;
+    if (top <= limit && top >= bestTop) {
+      bestTop = top;
+      bestLine = line;
+    }
+  });
+  return bestLine;
+}
+
+function scrollPreviewToLine(root: HTMLElement, line: number) {
+  const nodes = root.querySelectorAll<HTMLElement>("[data-source-line]");
+  if (!nodes.length) return;
+  let target: HTMLElement | null = null;
+  let best = -1;
+  for (const el of nodes) {
+    const n = Number(el.dataset.sourceLine) || 0;
+    if (n <= line && n >= best) {
+      best = n;
+      target = el;
+    }
+  }
+  if (!target) return;
+  const delta = target.getBoundingClientRect().top - root.getBoundingClientRect().top;
+  if (Math.abs(delta) < 1) return;
+  root.scrollTop += delta;
+}
 
 function urlTransform(url: string) {
   if (url.startsWith("kmasset://") || url.startsWith("data:image/")) return url;
@@ -46,25 +124,20 @@ function NoteImg({ src, alt }: { src?: string; alt?: string }) {
   const [url, setUrl] = useState<string | null>(() => {
     if (!src) return null;
     if (src.startsWith("data:")) return src;
-    if (src.startsWith("kmasset://")) {
-      const hash = src.slice("kmasset://".length, "kmasset://".length + 64).toLowerCase();
-      return assetCache.get(hash) || null;
-    }
     return null;
   });
 
   useEffect(() => {
-    if (!src?.startsWith("kmasset://")) return;
-    const hash = src.slice("kmasset://".length, "kmasset://".length + 64).toLowerCase();
-    if (assetCache.has(hash)) {
-      setUrl(assetCache.get(hash) || null);
-      return;
-    }
     let cancelled = false;
-    api
-      .noteAssetGet(hash)
+    const unsubscribe = subscribeSensitiveAssetsInvalidated(() => {
+      cancelled = true;
+      setUrl(null);
+    });
+    setUrl(src?.startsWith("data:") ? src : null);
+    if (!src?.startsWith("kmasset://")) return unsubscribe;
+    const hash = src.slice("kmasset://".length, "kmasset://".length + 64).toLowerCase();
+    readSensitiveAsset(hash)
       .then((data) => {
-        assetCache.set(hash, data);
         if (!cancelled) setUrl(data);
       })
       .catch(() => {
@@ -72,6 +145,7 @@ function NoteImg({ src, alt }: { src?: string; alt?: string }) {
       });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [src]);
 
@@ -85,16 +159,6 @@ export const NotePreview = forwardRef<
 >(function NotePreview({ markdown, onScroll, breaks }, ref) {
   const { t } = useTranslation();
 
-  useEffect(() => {
-    for (const hash of extractKmassetHashes(markdown)) {
-      if (assetCache.has(hash)) continue;
-      api
-        .noteAssetGet(hash)
-        .then((data) => assetCache.set(hash, data))
-        .catch(() => {});
-    }
-  }, [markdown]);
-
   if (!markdown.trim()) {
     return (
       <div ref={ref} className="note-preview note-preview-empty" onScroll={onScroll}>
@@ -107,6 +171,7 @@ export const NotePreview = forwardRef<
     <div ref={ref} className={"note-preview" + (breaks ? " is-hard-breaks" : "")} onScroll={onScroll}>
       <Markdown
         remarkPlugins={breaks ? [remarkGfm, remarkBreaks] : [remarkGfm]}
+        rehypePlugins={[rehypeSourceLine]}
         urlTransform={urlTransform}
         components={{ img: ({ src, alt }) => <NoteImg src={src} alt={alt} /> }}
       >
@@ -118,6 +183,7 @@ export const NotePreview = forwardRef<
 
 export function NotesFilters({ m, hideSearch }: { m: NotesModel; hideSearch?: boolean }) {
   const { t } = useTranslation();
+  const manage = groupManageHandlers(m);
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="group-filter-row">
@@ -131,7 +197,9 @@ export function NotesFilters({ m, hideSearch }: { m: NotesModel; hideSearch?: bo
             color: m.groups.find((item) => item.name === g)?.color,
             sortable: g !== "全部" && g !== "未分组",
           }))}
-          onCreate={() => m.setGroupDlg(true)}
+          onCreate={manage.onCreate}
+          onEdit={manage.onEdit}
+          onDelete={manage.onDelete}
           onReorder={m.writesLocked ? undefined : m.reorderGroups}
           createLabel={t("notes.newGroup")}
           createDisabled={m.writesLocked}
@@ -142,16 +210,21 @@ export function NotesFilters({ m, hideSearch }: { m: NotesModel; hideSearch?: bo
       </div>
       {m.allTags.length > 0 && (
         <div className="note-tag-row">
-          {m.allTags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              className={"note-tag" + (m.selectedTag === tag ? " on" : "")}
-              onClick={() => m.setSelectedTag(m.selectedTag === tag ? null : tag)}
-            >
-              #{tag}
-            </button>
-          ))}
+          {m.allTags.map((tag) => {
+            const selected = m.selectedTag === tag;
+            const color = noteTagColor(tag, selected);
+            return (
+              <button
+                key={tag}
+                type="button"
+                className={"note-tag" + (selected ? " on" : "")}
+                style={{ color: color.fg, background: color.bg, borderColor: color.border }}
+                onClick={() => m.setSelectedTag(selected ? null : tag)}
+              >
+                #{tag}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -166,22 +239,6 @@ export function NoteSelectedMark() {
   );
 }
 
-export const TAG_PALETTE = [
-  { bg: "rgba(79, 70, 229, 0.16)", fg: "#3730a3" },
-  { bg: "rgba(219, 39, 119, 0.16)", fg: "#9d174d" },
-  { bg: "rgba(5, 150, 105, 0.16)", fg: "#065f46" },
-  { bg: "rgba(217, 119, 6, 0.18)", fg: "#92400e" },
-  { bg: "rgba(2, 132, 199, 0.16)", fg: "#075985" },
-  { bg: "rgba(124, 58, 237, 0.16)", fg: "#5b21b6" },
-  { bg: "rgba(225, 29, 72, 0.16)", fg: "#9f1239" },
-  { bg: "rgba(13, 148, 136, 0.16)", fg: "#115e59" },
-] as const;
-
-export function tagTone(tag: string) {
-  let hash = 0;
-  for (let i = 0; i < tag.length; i++) hash = (hash * 31 + tag.charCodeAt(i)) | 0;
-  return Math.abs(hash) % TAG_PALETTE.length;
-}
 
 export function NoteIndexTags({ tags }: { tags?: string[] }) {
   const shown = (tags || []).map((tag) => tag.trim()).filter(Boolean).slice(0, 3);
@@ -189,9 +246,9 @@ export function NoteIndexTags({ tags }: { tags?: string[] }) {
   return (
     <div className="note-index-tags">
       {shown.map((tag) => {
-        const tone = TAG_PALETTE[tagTone(tag)];
+        const color = noteTagColor(tag);
         return (
-          <span key={tag} className="note-index-tag" style={{ backgroundColor: tone.bg, color: tone.fg }}>
+          <span key={tag} className="note-index-tag" style={{ backgroundColor: color.bg, color: color.fg }}>
             #{tag}
           </span>
         );
@@ -599,13 +656,13 @@ export function NoteTagEditor({ m }: { m: NotesModel }) {
         onPointerDown={onTrackPointerDown}
       >
         {m.draft.tags.map((tag, index) => {
-          const tone = TAG_PALETTE[tagTone(tag)];
+          const color = noteTagColor(tag);
           return (
             <span
               key={tag}
               data-note-index={index}
               className={"note-tag on" + (dragTag === tag ? " is-dragging" : "")}
-              style={{ backgroundColor: tone.bg, color: tone.fg, borderColor: "transparent" }}
+              style={{ backgroundColor: color.bg, color: color.fg, borderColor: color.border }}
               title={t("notes.dragTag")}
               draggable={false}
               onDragStart={(e) => e.preventDefault()}
@@ -650,6 +707,7 @@ export function NoteTagEditor({ m }: { m: NotesModel }) {
                   key={tag}
                   type="button"
                   className="note-tag-suggest-item"
+                  style={{ color: noteTagColor(tag).fg }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => commit(tag)}
                 >
@@ -774,16 +832,25 @@ export function NoteExportModal({ m }: { m: NotesModel }) {
 
 export function NotesDialogs({ m }: { m: NotesModel }) {
   const { t } = useTranslation();
-  useOverlayBack(!!m.groupDlg, () => m.setGroupDlg(false));
+  useOverlayBack(!!m.groupDlg, () => m.setGroupDlg(null));
+  useOverlayBack(!!m.pendingDeleteGroup, () => m.setPendingDeleteGroup(null));
   useOverlayBack(!!m.exportModal, () => m.setExportModal(false));
   useOverlayBack(!!m.pendingDelete, () => m.setPendingDelete(null));
   useOverlayBack(!!m.leaveConfirm, () => m.setLeaveConfirm(null));
   return (
     <>
       <ErrorDialog message={m.err} onClose={() => m.setErr("")} />
-      {m.groupDlg && (
-        <GroupDialog existing={m.groups.map((g) => g.name)} onCancel={() => m.setGroupDlg(false)} onConfirm={m.saveGroup} />
-      )}
+      <GroupManageDialogs
+        groups={m.groups}
+        groupDlg={m.groupDlg}
+        pendingDeleteGroup={m.pendingDeleteGroup}
+        busy={m.busy}
+        onCancel={() => m.setGroupDlg(null)}
+        onConfirm={m.saveGroup}
+        onCancelDelete={() => m.setPendingDeleteGroup(null)}
+        onConfirmDelete={() => void m.confirmDeleteGroup()}
+        deleteCount={m.entries.filter((e) => e.group === m.pendingDeleteGroup).length}
+      />
       <NoteExportModal m={m} />
       {m.pendingDelete && (
         <ConfirmDangerDialog
@@ -849,6 +916,7 @@ export function NoteLayoutSwitch({
 }) {
   const { t } = useTranslation();
   const items: { id: NotesViewLayout; label: string; icon: ReactNode }[] = [
+    { id: "live", label: t("notes.layoutLive"), icon: <Type size={13} /> },
     { id: "edit", label: t("notes.layoutEdit"), icon: <FileCode2 size={13} /> },
     { id: "split", label: t("notes.layoutSplit"), icon: splitStacked ? <Rows2 size={13} /> : <Columns2 size={13} /> },
     { id: "preview", label: t("notes.layoutPreview"), icon: <Eye size={13} /> },
@@ -862,6 +930,7 @@ export function NoteLayoutSwitch({
             key={item.id}
             type="button"
             className={"view-btn" + (layout === item.id ? " on" : "")}
+            aria-pressed={layout === item.id}
             onClick={() => onLayout(item.id)}
           >
             {item.icon}
@@ -880,6 +949,10 @@ export function NoteEditorCard({
   onInsertImage,
   leading,
   mobile,
+  expanded,
+  onToggleExpand,
+  listOpen,
+  onToggleList,
 }: {
   m: NotesModel;
   layout: NotesViewLayout;
@@ -888,39 +961,37 @@ export function NoteEditorCard({
   onInsertImage: () => void;
   leading?: ReactNode;
   mobile?: boolean;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+  listOpen?: boolean;
+  onToggleList?: () => void;
 }) {
   const { t } = useTranslation();
   const stats = notePlainStats(m.draft.markdown);
   const showSource = layout !== "preview";
-  const showPreview = layout !== "edit";
+  const showPreview = layout === "preview" || layout === "split";
   const previewRef = useRef<HTMLDivElement>(null);
-  const sourcePaneRef = useRef<HTMLDivElement>(null);
-  const scrollLock = useRef<"source" | "preview" | null>(null);
-  const scrollUnlock = useRef(0);
+  const syncToken = useRef(0);
+  const syncOrigin = useRef<"source" | "preview" | null>(null);
+  const syncFrame = useRef(0);
   const syncScroll = layout === "split" && !mobile;
 
-  function lockScroll(side: "source" | "preview") {
-    scrollLock.current = side;
-    window.clearTimeout(scrollUnlock.current);
-    scrollUnlock.current = window.setTimeout(() => {
-      scrollLock.current = null;
-    }, 80);
-  }
+  useEffect(() => () => window.cancelAnimationFrame(syncFrame.current), []);
 
-  useEffect(() => {
-    if (!syncScroll) return;
-    const root = sourcePaneRef.current;
-    if (!root) return;
-    const onScroll = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLElement) || scrollLock.current === "preview") return;
-      if (target.scrollHeight <= target.clientHeight) return;
-      lockScroll("source");
-      applyScrollRatio(previewRef.current, scrollRatioOf(target));
-    };
-    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => root.removeEventListener("scroll", onScroll, true);
-  }, [syncScroll]);
+  function scheduleSync(origin: "source" | "preview", apply: () => void) {
+    if (syncOrigin.current && syncOrigin.current !== origin) return;
+    const token = ++syncToken.current;
+    syncOrigin.current = origin;
+    window.cancelAnimationFrame(syncFrame.current);
+    syncFrame.current = window.requestAnimationFrame(() => {
+      if (syncToken.current !== token) return;
+      apply();
+      // 程序化滚动的 scroll 事件在这次回调里同步发生；下一帧再解锁，避免回声。
+      syncFrame.current = window.requestAnimationFrame(() => {
+        if (syncToken.current === token) syncOrigin.current = null;
+      });
+    });
+  }
 
   return (
     <div className={"note-editor-card" + (mobile ? " is-mobile" : "")}>
@@ -950,6 +1021,30 @@ export function NoteEditorCard({
           <div className="note-editor-tools-row">
             <NoteLayoutSwitch layout={layout} onLayout={onLayout} modes={modes} />
             <div className="note-editor-tool-actions">
+              {onToggleList && (
+                <button
+                  type="button"
+                  className={"note-icon-btn note-expand-btn" + (listOpen ? " on" : "")}
+                  title={listOpen ? t("notes.hideNoteList") : t("notes.showNoteList")}
+                  aria-label={listOpen ? t("notes.hideNoteList") : t("notes.showNoteList")}
+                  aria-pressed={!!listOpen}
+                  onClick={onToggleList}
+                >
+                  <PanelLeft size={14} />
+                </button>
+              )}
+              {onToggleExpand && (
+                <button
+                  type="button"
+                  className={"note-icon-btn note-expand-btn" + (expanded ? " on" : "")}
+                  title={expanded ? t("notes.collapseEditor") : t("notes.expandEditor")}
+                  aria-label={expanded ? t("notes.collapseEditor") : t("notes.expandEditor")}
+                  aria-pressed={!!expanded}
+                  onClick={onToggleExpand}
+                >
+                  {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
               {m.isDirty && !m.saving && <span className="note-save-state dirty">{t("notes.dirty")}</span>}
               {m.saving && <span className="note-save-state saving">{t("notes.saving")}</span>}
               <button
@@ -974,8 +1069,7 @@ export function NoteEditorCard({
           </div>
           {showSource && (
             <MarkdownToolbar
-              onWrap={m.wrapSelection}
-              onInsert={m.insertAtCursor}
+              editorRef={m.editorRef}
               onInsertImage={onInsertImage}
               disabled={m.writesLocked || m.assetUploading}
             />
@@ -983,38 +1077,39 @@ export function NoteEditorCard({
         </div>
       </div>
       <div className={"notes-panes" + (layout === "split" ? " split" : "")}>
-        {showSource && (
-          <div
-            ref={sourcePaneRef}
-            className="note-pane"
-            onBlur={(ev) => {
-              const next = ev.relatedTarget as Node | null;
-              if (next && ev.currentTarget.contains(next)) return;
-              m.onEditorFocusLeave();
-            }}
-          >
-            {layout === "split" && <div className="note-pane-label">{t("notes.paneSource")}</div>}
-            <NoteMarkdownEditor
-              key={m.draft.id ?? "new"}
-              ref={m.editorRef}
-              value={m.draft.markdown}
-              onChange={(markdown) => m.updateDraft({ markdown })}
-              placeholder={t("notes.sourcePlaceholder")}
-              disabled={m.writesLocked}
-              mobile={mobile}
-              onImageFile={(file) => ingestNoteImage(m, file)}
-              onScrollRatio={
-                syncScroll
-                  ? (ratio) => {
-                      if (scrollLock.current === "preview") return;
-                      lockScroll("source");
-                      applyScrollRatio(previewRef.current, ratio);
-                    }
-                  : undefined
-              }
-            />
-          </div>
-        )}
+        <div
+          className={"note-pane" + (showSource ? "" : " is-parked")}
+          aria-hidden={!showSource}
+          onBlur={(ev) => {
+            const next = ev.relatedTarget as Node | null;
+            if (next && ev.currentTarget.contains(next)) return;
+            m.onEditorFocusLeave();
+          }}
+        >
+          {layout === "split" && <div className="note-pane-label">{t("notes.paneSource")}</div>}
+          <NoteMarkdownEditor
+            ref={m.editorRef}
+            value={m.draft.markdown}
+            syncEpoch={m.editorEpoch}
+            onChange={(markdown) => m.updateDraft({ markdown })}
+            placeholder={t("notes.sourcePlaceholder")}
+            disabled={m.writesLocked}
+            mobile={mobile}
+            live={layout === "live"}
+            onSave={() => void m.saveCurrentNote()}
+            onImageFile={(file) => ingestNoteImage(m, file)}
+            onScrollLine={
+              syncScroll
+                ? (line) => {
+                    scheduleSync("source", () => {
+                      const preview = previewRef.current;
+                      if (preview) scrollPreviewToLine(preview, line);
+                    });
+                  }
+                : undefined
+            }
+          />
+        </div>
         {showPreview && (
           <div className="note-pane note-pane-preview">
             {layout === "split" && <div className="note-pane-label">{t("notes.panePreview")}</div>}
@@ -1025,9 +1120,12 @@ export function NoteEditorCard({
                 syncScroll
                   ? () => {
                       const el = previewRef.current;
-                      if (!el || scrollLock.current === "source") return;
-                      lockScroll("preview");
-                      m.editorRef.current?.setScrollRatio(scrollRatioOf(el));
+                      if (!el) return;
+                      const line = previewLineNearTop(el);
+                      if (line == null) return;
+                      scheduleSync("preview", () => {
+                        m.editorRef.current?.scrollToSourceLine(line);
+                      });
                     }
                   : undefined
               }

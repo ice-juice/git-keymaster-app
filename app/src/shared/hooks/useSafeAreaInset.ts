@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isIOS } from "../../lib/platform";
 
 const VARS = {
   top: "--km-safe-top-from-native",
@@ -62,9 +63,12 @@ function clearNativeInsets() {
   root.style.removeProperty(VARS.bottom);
   root.style.removeProperty(VARS.left);
   root.style.removeProperty(VARS.right);
+  root.style.removeProperty("--km-safe-bottom");
+  root.style.removeProperty("--km-safe-top");
 }
 
-/** 把 Android WindowInsets 写到 `--km-safe-*-from-native`，供 CSS 与 env() 取 max。 */
+/** 把 Android WindowInsets 写到 `--km-safe-*-from-native`，供 CSS 与 env() 取 max。
+ *  iOS 不再在 JS 里把 env() 清零：安全区只由底栏 padding 吃一次，原生 inset 已关掉。 */
 export function useSafeAreaInset(enabled: boolean) {
   useEffect(() => {
     if (!enabled) {
@@ -74,13 +78,19 @@ export function useSafeAreaInset(enabled: boolean) {
 
     const apply = () => {
       applyNativeInsets(readNativeInsets());
+      if (isIOS()) {
+        document.documentElement.style.removeProperty("--km-safe-top");
+        document.documentElement.style.removeProperty("--km-safe-bottom");
+      }
     };
     apply();
     window.addEventListener("km-android-safe-insets", apply);
     window.addEventListener("resize", apply);
+    window.visualViewport?.addEventListener("resize", apply);
     return () => {
       window.removeEventListener("km-android-safe-insets", apply);
       window.removeEventListener("resize", apply);
+      window.visualViewport?.removeEventListener("resize", apply);
     };
   }, [enabled]);
 }

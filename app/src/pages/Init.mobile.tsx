@@ -9,6 +9,7 @@ import {
   Palette,
   Sun,
   ClipboardPaste,
+  Image as ImageIcon,
   BookOpen,
   ChevronDown,
   ChevronUp,
@@ -52,7 +53,7 @@ export function InitMobile() {
       : t("init.mobileCreate");
 
   return (
-    <div className="m-init-shell">
+    <div className="m-init-shell" aria-busy={m.transition ? true : undefined}>
       {/* 顶部精简导航栏 */}
       <header className="m-init-topbar">
         <AppLogo size={24} />
@@ -166,8 +167,7 @@ export function InitMobile() {
               {t("init.restoreCloudHintMobile")}
             </div>
 
-            {/* 推荐大卡片：扫描二维码 */}
-            {can("cameraQrScan") && (
+            {/* 推荐大卡片：扫码或从相册识别。相册入口不因实时相机能力关闭而整卡隐藏。 */}
             <div className="m-init-qr-card">
               <div className="m-init-qr-badge">{t("init.mobileQrBadge")}</div>
               <div className="m-init-qr-title">{t("init.mobileQrTitle")}</div>
@@ -175,15 +175,28 @@ export function InitMobile() {
                 {t("init.mobileQrDesc")}
               </div>
 
-              <button
-                type="button"
-                className="btn primary m-init-qr-btn"
-                disabled={m.busy}
-                onClick={m.scanS3Qr}
-              >
-                <Camera size={18} />
-                <span>{m.busy ? t("init.scanningQr") : t("init.scanComputerQr")}</span>
-              </button>
+              <div className="m-init-qr-actions">
+                {can("cameraQrScan") && (
+                  <button
+                    type="button"
+                    className="btn primary m-init-qr-btn"
+                    disabled={m.busy}
+                    onClick={m.scanS3Qr}
+                  >
+                    <Camera size={18} />
+                    <span>{m.busy ? t("init.scanningQr") : t("init.scanComputerQr")}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={"btn m-init-qr-btn" + (can("cameraQrScan") ? " ghost" : " primary")}
+                  disabled={m.busy}
+                  onClick={m.importS3QrFromGallery}
+                >
+                  <ImageIcon size={18} />
+                  <span>{m.busy ? t("init.scanningGalleryQr") : t("init.scanGalleryQr")}</span>
+                </button>
+              </div>
 
               {m.s3Ready() && (
                 <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--green)", fontWeight: 600, marginTop: 2 }}>
@@ -192,7 +205,6 @@ export function InitMobile() {
                 </div>
               )}
             </div>
-            )}
 
             {/* 手动填写与预设配置卡片 */}
             <div className="m-init-card">
@@ -465,7 +477,8 @@ export function InitMobile() {
               <button
                 type="button"
                 className="btn primary"
-                onClick={() => m.refresh()}
+                disabled={m.busy}
+                onClick={() => m.enterApp()}
                 style={{ width: "100%", minHeight: 46, fontSize: 15 }}
               >
                 {t("init.enterApp")}
@@ -552,7 +565,8 @@ export function InitMobile() {
               <button
                 type="button"
                 className="btn primary"
-                onClick={() => m.refresh()}
+                disabled={m.busy}
+                onClick={() => m.enterApp()}
                 style={{ width: "100%", minHeight: 46, fontSize: 15 }}
               >
                 {t("init.pageStart")}
@@ -643,6 +657,18 @@ export function InitMobile() {
             )}
           </div>
         </footer>
+      )}
+
+      {m.transition && (
+        <div className="m-init-transition" role="status" aria-live="polite">
+          <div className="m-init-transition-card">
+            <div className="m-init-transition-title">{m.transition}</div>
+            <div className="m-init-transition-bar" aria-hidden="true">
+              <span />
+            </div>
+            <div className="m-init-transition-hint">{t("init.transitionHint")}</div>
+          </div>
+        </div>
       )}
 
       {/* S3 小白引导弹窗 */}

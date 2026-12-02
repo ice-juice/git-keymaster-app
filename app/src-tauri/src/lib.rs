@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod app_config;
+pub mod onboarding;
 pub mod autolock;
 pub mod identity;
 pub mod autostart;
@@ -11,12 +12,14 @@ pub mod camera_perm;
 #[cfg(windows)]
 mod desktop_media;
 pub mod commands;
+mod content_file;
 pub mod session;
 pub mod security;
 pub mod error;
 pub mod git;
 pub mod icons;
 pub mod importer;
+pub mod locker;
 pub mod model;
 pub mod qrscan;
 pub mod screen_protect;
@@ -79,10 +82,12 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(camera_perm::init())
         .plugin(clipboard::init())
+        .plugin(content_file::init())
         .plugin(screen_protect::init())
         .plugin(biometric::init())
         .plugin(mobile::update::init())
-        .plugin(mobile::nav::init());
+        .plugin(mobile::nav::init())
+        .plugin(mobile::bgsync::init());
 
     // 官方 updater 只编进桌面三 OS。安卓侧载走 mobile::update，禁止把插件加进 APK。
     // 必须用 target_os，不能用 Tauri 的 `desktop`：交叉编译到 Android 时
@@ -94,6 +99,13 @@ pub fn run() {
 
     builder
         .invoke_handler(tauri::generate_handler![
+            commands::onboarding::onboarding_get,
+            commands::onboarding::onboarding_save_draft,
+            commands::onboarding::onboarding_commit,
+            commands::onboarding::onboarding_ack_ui,
+            commands::onboarding::onboarding_skip,
+            commands::onboarding::onboarding_reopen,
+            commands::onboarding::onboarding_dismiss_biometrics,
             commands::vault::vault_status,
             commands::vault::default_workspace_path,
             commands::vault::check_workspace_path,
@@ -107,6 +119,12 @@ pub fn run() {
             commands::vault::get_kdf_info,
             commands::vault::relax_kdf_for_mobile,
             commands::vault::rotate_recovery_key,
+            commands::vault::commit_recovery_key,
+            commands::vault::cancel_recovery_key,
+            commands::vault::reset_access_password_with_recovery,
+            commands::security_migration::security_migration_prepare,
+            commands::security_migration::security_migration_activate,
+            commands::security_migration::security_migration_cancel,
             commands::vault::vault_try_grace_unlock,
             commands::vault::set_launch_at_login,
             commands::vault::set_grace_days,
@@ -136,6 +154,9 @@ pub fn run() {
             commands::assets::test_connection,
             commands::assets::open_url,
             commands::write::generate_key,
+            commands::write::generate_ssh_material,
+            commands::write::save_generated_ssh_key,
+            commands::write::set_key_purpose_intent,
             commands::write::preview_config,
             commands::write::apply_config,
             commands::write::create_identity,
@@ -143,8 +164,11 @@ pub fn run() {
             commands::write::abort_identity_draft,
             commands::write::update_identity,
             commands::write::delete_identity,
+            commands::write::delete_key,
             commands::write::reveal_key_passphrase,
             commands::write::reveal_key_material,
+            commands::write::openssh_rsa_to_pem,
+            commands::write::export_vault_key_pem,
             commands::agent::agent_status,
             commands::agent::agent_ensure,
             commands::agent::agent_unify_env,
@@ -201,6 +225,7 @@ pub fn run() {
             commands::sync::list_cloud_snapshots,
             commands::sync::restore_cloud_snapshot,
             commands::sync::run_auto_sync_now,
+            commands::sync::resolve_cloud_sync_conflicts,
             commands::sync::preview_cloud_restore,
             commands::sync::restore_from_cloud,
             commands::locale::get_ui_locale,
@@ -232,12 +257,18 @@ pub fn run() {
             commands::totp::totp_scan_screen,
             commands::qr::render_qr_png,
             commands::qr::decode_qr_from_image,
+            commands::qr::qr_history_list,
+            commands::qr::qr_history_add,
+            commands::qr::qr_history_delete,
+            commands::qr::qr_history_clear,
+            commands::qr::qr_history_import_legacy,
             camera_perm::request_camera_permission,
             camera_perm::open_app_permission_settings,
             commands::totp::totp_reveal_secret,
             commands::totp::totp_export_qr,
             commands::accounts::account_list,
             commands::accounts::account_add,
+            commands::accounts::account_image_add,
             commands::accounts::account_update,
             commands::accounts::account_delete,
             commands::accounts::account_save_groups,
@@ -255,7 +286,41 @@ pub fn run() {
             commands::files::file_update,
             commands::files::file_delete,
             commands::files::file_export,
+            commands::files::file_read_bytes,
+            commands::files::read_path_bytes,
+            commands::files::write_path_bytes,
+            commands::files::reveal_path,
             commands::files::file_save_groups,
+            commands::locker::locker_list,
+            commands::locker::locker_connection_status,
+            commands::locker::locker_source_stat,
+            commands::locker::locker_lookup,
+            commands::locker::locker_receive,
+            commands::locker::locker_operation_status,
+            commands::locker::locker_operations_list,
+            commands::locker::locker_operation_resume,
+            commands::locker::locker_operation_retarget,
+            commands::locker::locker_clear_history,
+            commands::locker::locker_migrate_legacy,
+            commands::locker::locker_put_from_path,
+            commands::locker::locker_put_bytes,
+            commands::locker::locker_put_from_vault,
+            commands::locker::locker_reveal_code,
+            commands::locker::locker_pull,
+            commands::locker::locker_pull_by_id,
+            commands::locker::locker_pull_bytes,
+            commands::locker::locker_pull_bytes_by_id,
+            commands::locker::locker_share,
+            commands::locker::locker_revoke_share,
+            commands::locker::locker_delete,
+            commands::locker::locker_get_worker_config,
+            commands::locker::locker_save_worker_config,
+            commands::locker::locker_probe_worker,
+            commands::locker::locker_deploy_status,
+            commands::locker::locker_deploy_start,
+            commands::locker::locker_deploy_select_account,
+            commands::locker::locker_deploy_cancel,
+            commands::locker::locker_clear_api_token,
             commands::notes::note_list,
             commands::notes::note_get_body,
             commands::notes::note_upsert,
@@ -270,6 +335,7 @@ pub fn run() {
             commands::secrets_ui::clipboard_read,
             commands::secrets_ui::clipboard_clear,
             commands::secrets_ui::get_reveal_settings,
+            commands::secrets_ui::confirm_edit_auth,
             commands::secrets_ui::set_reveal_grace_minutes,
             commands::secrets_ui::set_clipboard_clear_seconds,
             commands::secrets_ui::get_clipboard_watch,
@@ -301,6 +367,8 @@ pub fn run() {
             app.manage(AppState::new());
             // 窗口已在，立刻按配置套防护，避免先能截再变黑。
             crate::screen_protect::apply_from_app(app.handle());
+            #[cfg(target_os = "ios")]
+            crate::mobile::ios_layout::install();
             #[cfg(windows)]
             crate::desktop_media::grant_camera(app.handle());
 
@@ -359,6 +427,8 @@ pub fn run() {
                 tauri::RunEvent::Ready => {
                     // WebView / 子 HWND 就绪后再套一次，补上冷启动漏网的合成层。
                     crate::screen_protect::apply_from_app(app);
+                    #[cfg(target_os = "ios")]
+                    crate::mobile::ios_layout::install();
                 }
                 tauri::RunEvent::Exit => {
                     crate::clipboard::clear_on_teardown();
