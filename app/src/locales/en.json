@@ -705,7 +705,7 @@
   },
   "ghCli": {
     "title": "GitHub CLI",
-    "hint": "Sign the local gh CLI in so the terminal and Cursor can publish Releases. This opens GitHub’s device login page; the one-time code appears here and in the console. gh keeps the token; it is not stored here.",
+    "hint": "Sign the local gh CLI in so the terminal and Cursor can publish Releases. gh opens the sign-in page; the one-time code appears here. gh keeps the token; it is not stored here.",
     "status": "Status",
     "missing": "GitHub CLI is not installed",
     "loggedOut": "Installed, not signed in",
@@ -716,8 +716,10 @@
     "cancelled": "GitHub CLI sign-in was cancelled",
     "loggingIn": "Getting the one-time code…",
     "deviceCode": "Enter this code in the 8 boxes on GitHub",
+    "openDevice": "Open GitHub device page",
+    "codeExpiry": "The code is valid for about 15 minutes. If GitHub says it cannot find the code, sign in again to get a new one.",
     "pasteCode": "The code is copied. Paste it in the browser, click Continue, and this page will show Signed in.",
-    "noCode": "No code yet. Check the one-time code line in the console window, or sign in again.",
+    "noCode": "No code yet. Try signing in again; if it still fails, run gh auth login in a terminal to check.",
     "install": "Open install guide",
     "ok": "Signed in to GitHub CLI as {{name}}",
     "okNoName": "GitHub CLI is signed in"

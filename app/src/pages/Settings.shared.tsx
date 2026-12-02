@@ -403,7 +403,6 @@ export function GhCliSettings() {
     setBusy(true);
     const seq = cancelSeq.current;
     try {
-      await api.openUrl(GH_CLI_DEVICE_URL);
       const s = await api.ghCliLogin();
       if (seq !== cancelSeq.current) return;
       setInstalled(s.installed);
@@ -474,6 +473,19 @@ export function GhCliSettings() {
           <div className="muted">{t("ghCli.deviceCode")}</div>
           <div className="mono" style={{ fontSize: 28, letterSpacing: "0.12em", marginTop: 6 }}>
             {deviceCode}
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => void api.openUrl(GH_CLI_DEVICE_URL)}
+            >
+              <ExternalLink size={12} style={{ marginRight: 3 }} />
+              {t("ghCli.openDevice")}
+            </button>
+          </div>
+          <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+            {t("ghCli.codeExpiry")}
           </div>
         </div>
       )}

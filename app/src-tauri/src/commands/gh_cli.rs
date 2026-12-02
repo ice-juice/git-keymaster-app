@@ -5,6 +5,8 @@ use crate::error::{AppError, Result};
 use crate::sys;
 use serde::Serialize;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::path::{Path, PathBuf};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::Command;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -18,8 +20,6 @@ static LOGIN_CANCELLED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const INSTALL_HINT: &str = "未检测到 GitHub CLI（gh）。请先安装：https://cli.github.com/";
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-const DEVICE_LOGIN_URL: &str = "https://github.com/login/device";
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const CODE_WAIT: Duration = Duration::from_secs(12);
 
@@ -99,6 +99,20 @@ fn is_device_code(s: &str) -> bool {
         })
 }
 
+/// 只接受「本次登录开始后剪贴板里新出现的代码」。
+///
+/// `wait_device_code` 以前直接读剪贴板，剪贴板里若还留着上一次登录的
+/// `XXXX-XXXX`，会在 gh 写入新代码之前抢先把旧代码返回给前端。用户
+/// 把旧代码填进 GitHub，就会看到 “we couldn't find anything”。
+fn fresh_device_code(text: &str, before: Option<&str>) -> Option<String> {
+    let code = parse_device_code(text)?;
+    if before.and_then(parse_device_code).as_deref() == Some(code.as_str()) {
+        None
+    } else {
+        Some(code)
+    }
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn status_from_gh() -> GhCliStatus {
     let Some(exe) = gh_path() else {
@@ -126,9 +140,7 @@ fn status_from_gh() -> GhCliStatus {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn spawn_login(exe: &str) -> Result<()> {
-    let _ = crate::commands::assets::open_url(DEVICE_LOGIN_URL.into());
-
+fn spawn_login(exe: &str) -> Result<Option<PathBuf>> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -159,11 +171,21 @@ fn spawn_login(exe: &str) -> Result<()> {
             cmd.spawn()
                 .map_err(|e| AppError::Io(format!("启动 gh 失败：{e}")))?,
         );
-        Ok(())
+        Ok(None)
     }
     #[cfg(not(windows))]
     {
         use std::process::Stdio;
+        // 必须把 gh 的提示写到文件里解析，不能只依赖剪贴板：
+        // 剪贴板可能还留着上一次登录的旧代码，抢在新代码写入前被读到，
+        // 用户就会把旧代码填进 GitHub，得到 “couldn't find anything”。
+        let log_path = std::env::temp_dir().join("git-keymaster-gh-login.log");
+        let log = std::fs::File::create(&log_path)
+            .map_err(|e| AppError::Io(format!("创建 gh 登录日志失败：{e}")))?;
+        let log_err = log
+            .try_clone()
+            .map_err(|e| AppError::Io(format!("创建 gh 登录日志失败：{e}")))?;
+
         let mut cmd = Command::new(exe);
         cmd.args([
             "auth",
@@ -179,14 +201,14 @@ fn spawn_login(exe: &str) -> Result<()> {
         cmd.env_remove("BROWSER");
         cmd.env_remove("GH_BROWSER");
         cmd.stdin(Stdio::null());
-        cmd.stdout(Stdio::null());
-        cmd.stderr(Stdio::null());
+        cmd.stdout(Stdio::from(log));
+        cmd.stderr(Stdio::from(log_err));
         sys::hide_console(&mut cmd);
         remember_login_child(
             cmd.spawn()
                 .map_err(|e| AppError::Io(format!("启动 gh 失败：{e}")))?,
         );
-        Ok(())
+        Ok(Some(log_path))
     }
 }
 
@@ -207,11 +229,24 @@ fn kill_pending_login() {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn wait_device_code(timeout: Duration) -> Option<String> {
+fn wait_device_code(
+    timeout: Duration,
+    log_path: Option<&Path>,
+    before: Option<&str>,
+) -> Option<String> {
     let start = Instant::now();
     while start.elapsed() < timeout {
+        // 首选 gh 自己的输出：它属于本次进程，不会把上次的代码当成新代码。
+        if let Some(path) = log_path {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if let Some(code) = parse_device_code(&text) {
+                    return Some(code);
+                }
+            }
+        }
+        // 剪贴板是兜底，但必须排除登录开始前就存在的旧代码。
         if let Ok(text) = crate::clipboard::read() {
-            if let Some(code) = parse_device_code(&text) {
+            if let Some(code) = fresh_device_code(&text, before) {
                 return Some(code);
             }
         }
@@ -261,8 +296,13 @@ fn run_cancel() -> Result<GhCliStatus> {
 fn run_login() -> Result<GhCliLoginResult> {
     LOGIN_CANCELLED.store(false, Ordering::SeqCst);
     let exe = gh_path().ok_or_else(|| AppError::Other(INSTALL_HINT.into()))?;
-    spawn_login(&exe)?;
-    let device_code = wait_device_code(CODE_WAIT);
+    // 在启动新 gh 之前快照剪贴板，避免把上一次登录的旧代码当成本次代码。
+    let clipboard_before = crate::clipboard::read().ok();
+    let log_path = spawn_login(&exe)?;
+    let device_code = wait_device_code(CODE_WAIT, log_path.as_deref(), clipboard_before.as_deref());
+    if let Some(path) = &log_path {
+        let _ = std::fs::remove_file(path);
+    }
     let status = status_from_gh();
     if LOGIN_CANCELLED.load(Ordering::SeqCst) {
         return Ok(GhCliLoginResult {
@@ -326,7 +366,7 @@ pub async fn gh_cli_login() -> Result<GhCliLoginResult> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_device_code, parse_logged_in_user};
+    use super::{fresh_device_code, parse_device_code, parse_logged_in_user};
 
     #[test]
     fn parse_current_gh_status_account() {
@@ -355,6 +395,32 @@ mod tests {
     fn parse_device_code_from_gh_line() {
         assert_eq!(
             parse_device_code("! First copy your one-time code: Wxyz-9k2m").as_deref(),
+            Some("WXYZ-9K2M")
+        );
+    }
+
+    #[test]
+    fn parse_device_code_from_current_gh_output() {
+        assert_eq!(
+            parse_device_code("! One-time code (CEC1-8924) copied to clipboard").as_deref(),
+            Some("CEC1-8924")
+        );
+    }
+
+    #[test]
+    fn stale_clipboard_code_is_ignored() {
+        // 上一次登录留下的代码：不能当成本次登录的代码。
+        assert_eq!(fresh_device_code("ABCD-1234", Some("ABCD-1234")), None);
+    }
+
+    #[test]
+    fn new_clipboard_code_is_accepted() {
+        assert_eq!(
+            fresh_device_code("WXYZ-9K2M", Some("ABCD-1234")).as_deref(),
+            Some("WXYZ-9K2M")
+        );
+        assert_eq!(
+            fresh_device_code("WXYZ-9K2M", Some("之前的任意剪贴板文本")).as_deref(),
             Some("WXYZ-9K2M")
         );
     }
