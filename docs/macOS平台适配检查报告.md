@@ -6,7 +6,7 @@
 - 检查方式：代码审查 + 本地构建 + `cargo test` + 检查生成的 `.app`、`Info.plist` 与 `codesign`
 - 说明：本次只做检查，未修改业务代码；问题状态均为“未修复”
 
-> **合并后复核说明（2026-12-03）**：本报告最初基于合并 release 前的 `main`（v1.9.1）。现已合入 `origin/release`（v1.13.1）。抽查结果：P0-1、P0-2、P1-2、P1-3、P1-5、P1-6 仍然存在；P1-4 的最低系统版本已从 10.13 调整为 10.15，仍低于 README 声明的 macOS 12+。下文行号与配置值以 v1.9.1 为准，引用前请按 v1.13.1 代码复核。
+> **合并后复核说明（2026-12-03）**：本报告最初基于合并 release 前的 `main`（v1.9.1）。现已合入 `origin/release`（v1.13.1）。复核结果：P0-1 已在 v1.13.1 修复（配置根目录改为 `~/Library/Application Support`，见 `resolve_config_base`）；P0-2、P1-2、P1-3、P1-5、P1-6 仍然存在；P1-4 的最低系统版本已从 10.13 调整为 10.15，仍低于 README 声明的 macOS 12+。下文行号与配置值以 v1.9.1 为准，引用前请按 v1.13.1 代码复核。
 
 ---
 
@@ -229,7 +229,7 @@ Command::new(notepad).arg(&path).spawn()?;
 
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml#L160-L210)
 - [`tauri.conf.json`](../app/src-tauri/tauri.conf.json#L54-L56)
-- [`biometric/macos.rs`](../app/src-tauri/src/biometric/macos.rs#L1-L25)
+- [`biometric/apple.rs`](../app/src-tauri/src/biometric/apple.rs#L1-L25)
 
 **现象**
 
@@ -247,7 +247,7 @@ Tauri 的 minisign 更新签名只保证更新包来源可信，和 Apple 代码
 
 - **Gatekeeper**：首次从 DMG 打开会被拦截，需要右键“打开”或去系统设置放行（README 已说明，但仍是分发体验问题）。
 - **TCC 授权**：相机、屏幕录制、文件与文件夹权限按代码签名身份记录；ad-hoc 构建的 cdhash 每次变化，升级后可能重新弹权限或直接失效。
-- **钥匙串**：`biometric/macos.rs` 把指纹 KEK 存进登录钥匙串；ad-hoc 签名的 ACL 绑定每次构建变化的 cdhash，升级后可能要求输入钥匙串密码，Touch ID 体验被打断。
+- **钥匙串**：`biometric/apple.rs` 把指纹 KEK 存进登录钥匙串；ad-hoc 签名的 ACL 绑定每次构建变化的 cdhash，升级后可能要求输入钥匙串密码，Touch ID 体验被打断。
 - 应用内更新替换 bundle 后，新 bundle 仍然没有稳定签名，上述问题会反复出现。
 
 **修复建议**
