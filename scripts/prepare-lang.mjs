@@ -111,10 +111,14 @@ tauriConf.bundle.windows.nsis = {
   languages: ["SimpChinese", "English"],
   template: "windows/installer.nsi",
 };
-if (tauriConf.bundle.windows.wix) {
-  delete tauriConf.bundle.windows.wix.language;
-  delete tauriConf.bundle.windows.wix.languages;
-}
+// Keep the English MSI wizard without losing the Chinese product name to CP1252.
+// A summary-codepage override alone is insufficient: the locale also sets the
+// MSI database code page. Preserve other WiX configuration (identity/template).
+tauriConf.bundle.windows.wix = {
+  ...(tauriConf.bundle.windows.wix || {}),
+  language: { "en-US": { localePath: "windows/wix-en-us.wxl" } },
+};
+delete tauriConf.bundle.windows.wix.languages;
 
 const desktopTemplate = path.join(rootDir, "app", "src-tauri", "linux", "git-keymaster.desktop");
 fs.mkdirSync(path.dirname(desktopTemplate), { recursive: true });

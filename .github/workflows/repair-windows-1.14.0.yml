@@ -1,0 +1,232 @@
+# One-off packaging repair: fixed application source + reviewed WiX overlay.
+# Never publishes a release, rewrites a tag, or updates latest.json.
+name: Repair Windows v1.14.0 draft packages
+
+on:
+  push:
+    branches: [release]
+    paths: [.github/workflows/repair-windows-1.14.0.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: repair-windows-v1.14.0
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    if: github.repository == 'ice-juice/git-keymaster-app' && github.ref == 'refs/heads/release'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      SOURCE_SHA: 676cb5a3d765da8f29cc005e7faa41e1c1379cdf
+      OVERLAY_SHA: ${{ github.sha }}
+      GKM_GITHUB_OAUTH_CLIENT_ID: ''
+      CI: 'true'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: overlay
+          fetch-depth: 0
+
+      - uses: actions/checkout@v4
+        with:
+          ref: 676cb5a3d765da8f29cc005e7faa41e1c1379cdf
+          path: source
+          fetch-depth: 0
+
+      - name: Require fixed source, release ancestry and existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tagCommit = git -C overlay rev-parse 'v1.14.0^{commit}'
+          if ($LASTEXITCODE -ne 0 -or $tagCommit.Trim() -ne $env:SOURCE_SHA) { throw 'v1.14.0 tag does not match the approved source' }
+          $sourceCommit = git -C source rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sourceCommit.Trim() -ne $env:SOURCE_SHA) { throw 'Unexpected source checkout' }
+          $overlayCommit = git -C overlay rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $overlayCommit.Trim() -ne $env:OVERLAY_SHA) { throw 'Unexpected overlay checkout' }
+          git -C overlay merge-base --is-ancestor $env:SOURCE_SHA $env:OVERLAY_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Repair must descend from the original release source' }
+          $releaseText = gh release view v1.14.0 --repo ice-juice/git-keymaster-app --json isDraft,tagName
+          if ($LASTEXITCODE -ne 0) { throw 'Required draft does not exist' }
+          $release = $releaseText | ConvertFrom-Json
+          if (-not $release.isDraft -or $release.tagName -ne 'v1.14.0') { throw 'Only the existing v1.14.0 draft may be repaired' }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: source/app/src-tauri
+
+      - name: Apply only the reviewed packaging overlay
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { isDeepStrictEqual } = require('node:util');
+          const files = ['app/src-tauri/tauri.conf.json', 'app/src-tauri/windows/wix-en-us.wxl', 'scripts/prepare-lang.mjs', 'scripts/check-release-invariants.mjs'];
+          const before = JSON.parse(fs.readFileSync('source/app/src-tauri/tauri.conf.json', 'utf8'));
+          const after = JSON.parse(fs.readFileSync('overlay/app/src-tauri/tauri.conf.json', 'utf8'));
+          const expected = structuredClone(before);
+          expected.bundle.windows.wix = { ...(expected.bundle.windows.wix || {}), language: { 'en-US': { localePath: 'windows/wix-en-us.wxl' } } };
+          if (before.version !== '1.14.0' || !isDeepStrictEqual(expected, after)) throw Error('Overlay must change only the reviewed WiX language map');
+          for (const file of files) {
+            fs.mkdirSync(path.dirname(path.join('source', file)), { recursive: true });
+            fs.copyFileSync(path.join('overlay', file), path.join('source', file));
+          }
+          fs.mkdirSync('source/.repair', { recursive: true });
+          fs.writeFileSync('source/.repair/overlay-files.json', JSON.stringify(files));
+          '@ | node
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging overlay validation failed' }
+          node source/scripts/check-release-invariants.mjs --test
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging invariant tests failed' }
+
+      - name: Install locked dependencies, regenerate icons and prepare branding
+        working-directory: source/app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npx tauri icon public/logo.svg
+          if ($LASTEXITCODE -ne 0) { throw 'Tauri icon generation failed' }
+          node ../scripts/prepare-lang.mjs unified
+          if ($LASTEXITCODE -ne 0) { throw 'Branding preparation failed' }
+          node ../scripts/check-release-invariants.mjs --prepared unified
+          if ($LASTEXITCODE -ne 0) { throw 'Prepared packaging invariants failed' }
+
+      - name: Build and sign both Windows installers from original source
+        working-directory: source/app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { throw 'Existing updater signing secrets are required' }
+          npx tauri build --bundles 'nsis,msi' --ci --verbose 2>&1 | Tee-Object -FilePath ../.repair/build.log
+          if ($LASTEXITCODE -ne 0) { throw 'Tauri build or signing failed' }
+          if (Select-String -Path ../.repair/build.log -SimpleMatch 'Failed to add bundler type' -Quiet) { throw 'Bundler type was not set; refuse mismatched installers' }
+
+      - name: Verify signatures, MSI metadata and each embedded bundle type
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nsis = @(Get-ChildItem app/src-tauri/target/release/bundle/nsis -Filter '*.exe')
+          $msi = @(Get-ChildItem app/src-tauri/target/release/bundle/msi -Filter '*.msi')
+          if ($nsis.Count -ne 1 -or $msi.Count -ne 1) { throw 'Exactly one NSIS and one MSI are required' }
+          foreach ($file in @($nsis[0], $msi[0])) {
+            if (-not (Test-Path -LiteralPath ($file.FullName + '.sig'))) { throw "Missing signature for $($file.Name)" }
+          }
+          New-Item -ItemType Directory -Force .repair/verifier/src, .repair/upload | Out-Null
+          @'
+          [package]
+          name = "verify-windows-repair"
+          version = "0.0.0"
+          edition = "2021"
+          [dependencies]
+          base64 = "=0.22.1"
+          minisign-verify = "=0.2.5"
+          serde_json = "=1.0.151"
+          '@ | Set-Content .repair/verifier/Cargo.toml -Encoding utf8
+          @'
+          #![allow(dead_code)]
+          mod error {
+              #[derive(Debug)] pub enum AppError { Invalid(String), Other(String) }
+              pub type Result<T> = std::result::Result<T, AppError>;
+          }
+          #[path = "../../../app/src-tauri/src/update/minisign.rs"]
+          mod updater_signature;
+          fn main() {
+              let args: Vec<_> = std::env::args_os().collect();
+              assert_eq!(args.len(), 3);
+              let bytes = std::fs::read(&args[1]).unwrap();
+              let signature = std::fs::read_to_string(&args[2]).unwrap();
+              let key = updater_signature::bundled_updater_pubkey().unwrap();
+              updater_signature::verify_bytes(&bytes, &signature, &key).expect("real updater signature verification");
+              println!("Verified with the application's bundled public key");
+          }
+          '@ | Set-Content .repair/verifier/src/main.rs -Encoding utf8
+          foreach ($file in @($nsis[0], $msi[0])) {
+            cargo run --quiet --manifest-path .repair/verifier/Cargo.toml -- $file.FullName ($file.FullName + '.sig')
+            if ($LASTEXITCODE -ne 0) { throw 'Updater signature verification failed' }
+          }
+          & 'C:/Program Files/7-Zip/7z.exe' x -y $nsis[0].FullName '-o.repair/nsis' | Out-File .repair/nsis-extract.log
+          if ($LASTEXITCODE -ne 0) { throw 'Static NSIS extraction failed' }
+          $dark = Join-Path $env:LOCALAPPDATA 'tauri/WixTools314/dark.exe'
+          & $dark -nologo -out .repair/msi.wxs -x .repair/msi-files $msi[0].FullName 2>&1 | Out-File .repair/msi-extract.log
+          if ($LASTEXITCODE -ne 0) { throw 'Static MSI extraction failed' }
+          [xml]$xml = Get-Content -Raw -Encoding utf8 .repair/msi.wxs
+          $product = $xml.Wix.Product
+          if ($product.GetAttribute('Name') -ne '御钥师' -or $product.GetAttribute('Version') -ne '1.14.0' -or $product.GetAttribute('Language') -ne '1033' -or $product.GetAttribute('Codepage') -ne '936' -or $product.Package.GetAttribute('SummaryCodepage') -ne '936') { throw 'MSI identity, language or code page mismatch' }
+          $msiEntry = @(Select-Xml -Xml $xml -XPath '//w:File[@Name="git-keymaster.exe"]' -Namespace @{w='http://schemas.microsoft.com/wix/2006/wi'})
+          $nsisExe = @(Get-ChildItem .repair/nsis -Recurse -Filter git-keymaster.exe)
+          if ($msiEntry.Count -ne 1 -or $nsisExe.Count -ne 1) { throw 'Exactly one main executable per installer is required' }
+          $env:MSI_PAYLOAD = (Resolve-Path -LiteralPath ($msiEntry[0].Node.GetAttribute('Source'))).Path
+          $env:NSIS_PAYLOAD = $nsisExe[0].FullName
+          @'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const hash = data => crypto.createHash('sha256').update(data).digest('hex');
+          const results = {};
+          for (const [kind, file, expected] of [['nsis', process.env.NSIS_PAYLOAD, 'NSS'], ['msi', process.env.MSI_PAYLOAD, 'MSI']]) {
+            const bytes = fs.readFileSync(file);
+            const marker = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_' + expected);
+            const offset = bytes.indexOf(marker);
+            if (offset < 0 || bytes.indexOf(marker, offset + 1) >= 0) throw Error(kind + ': missing or ambiguous bundler type');
+            for (const other of ['UNK', 'NSS', 'MSI']) if (other !== expected && bytes.includes(Buffer.from('__TAURI_BUNDLE_TYPE_VAR_' + other))) throw Error(kind + ': conflicting bundle type');
+            const normalized = Buffer.from(bytes);
+            Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK').copy(normalized, offset);
+            results[kind] = { bundleType: expected, bytes: bytes.length, sha256: hash(bytes), normalizedSha256: hash(normalized) };
+          }
+          if (results.nsis.normalizedSha256 !== results.msi.normalizedSha256) throw Error('Installer executables differ beyond bundler type metadata');
+          fs.writeFileSync('.repair/payloads.json', JSON.stringify(results, null, 2));
+          '@ | node
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded bundle type verification failed' }
+          Copy-Item -LiteralPath $nsis[0].FullName -Destination .repair/upload/Git.Keymaster_1.14.0_x64-setup.exe
+          Copy-Item -LiteralPath ($nsis[0].FullName + '.sig') -Destination .repair/upload/Git.Keymaster_1.14.0_x64-setup.exe.sig
+          Copy-Item -LiteralPath $msi[0].FullName -Destination .repair/upload/Git.Keymaster_1.14.0_x64.msi
+          Copy-Item -LiteralPath ($msi[0].FullName + '.sig') -Destination .repair/upload/Git.Keymaster_1.14.0_x64.msi.sig
+          $assets = @(Get-ChildItem .repair/upload -File | ForEach-Object { @{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()} })
+          $overlayFiles = @(Get-Content .repair/overlay-files.json | ConvertFrom-Json | ForEach-Object { @{path=$_;overlaySha256=(Get-FileHash -LiteralPath (Join-Path ../overlay $_)).Hash.ToLowerInvariant();preparedSha256=(Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant()} })
+          $provenance = @{tag='v1.14.0';sourceCommit=$env:SOURCE_SHA;packagingOverlayCommit=$env:OVERLAY_SHA;oauthClientId='';runUrl="https://github.com/ice-juice/git-keymaster-app/actions/runs/$env:GITHUB_RUN_ID";assets=$assets;overlayFiles=$overlayFiles;payloads=(Get-Content -Raw .repair/payloads.json | ConvertFrom-Json);msi=@{productName='御钥师';language=1033;codepage=936;summaryCodepage=936};installedOrExecuted=$false}
+          $provenance | ConvertTo-Json -Depth 8 | Set-Content .repair/upload/windows-v1.14.0-packaging-provenance.json -Encoding utf8
+
+      - name: Upload only the verified files to the still-draft release
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('Git.Keymaster_1.14.0_x64-setup.exe','Git.Keymaster_1.14.0_x64-setup.exe.sig','Git.Keymaster_1.14.0_x64.msi','Git.Keymaster_1.14.0_x64.msi.sig','windows-v1.14.0-packaging-provenance.json')) {
+            $releaseText = gh release view v1.14.0 --repo ice-juice/git-keymaster-app --json isDraft,tagName
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot recheck draft state' }
+            $release = $releaseText | ConvertFrom-Json
+            if (-not $release.isDraft -or $release.tagName -ne 'v1.14.0') { throw 'Release is no longer the approved draft; upload stopped' }
+            gh release upload v1.14.0 ".repair/upload/$name" --repo ice-juice/git-keymaster-app --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed: $name" }
+          }
+
+      - name: Retain repair logs and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-v1.14.0-repair-evidence
+          if-no-files-found: warn
+          path: |
+            source/.repair/*.log
+            source/.repair/*.json
+            source/.repair/msi.wxs
+            source/.repair/upload/**
+            source/app/src-tauri/target/release/wix/**

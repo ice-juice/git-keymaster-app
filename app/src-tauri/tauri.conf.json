@@ -56,6 +56,13 @@
       "infoPlist": "Info.plist"
     },
     "windows": {
+      "wix": {
+        "language": {
+          "en-US": {
+            "localePath": "windows/wix-en-us.wxl"
+          }
+        }
+      },
       "nsis": {
         "displayLanguageSelector": true,
         "languages": [

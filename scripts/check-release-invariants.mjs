@@ -8,6 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -107,6 +108,7 @@ export function assertUnifiedPackaging() {
   assertChineseDefaults();
 
   const tauriConf = JSON.parse(read("app/src-tauri/tauri.conf.json"));
+  assertWixEncoding(tauriConf, read("app/src-tauri/windows/wix-en-us.wxl"));
   const nsis = tauriConf.bundle?.windows?.nsis || {};
   if (nsis.displayLanguageSelector !== true) {
     fail("统一包 NSIS 必须 displayLanguageSelector: true");
@@ -165,6 +167,75 @@ export function assertUnifiedPackaging() {
   const desktopText = read(desktop);
   if (!desktopText.includes(`Name=${EN_DISPLAY_NAME}`) || !desktopText.includes(`Name[zh_CN]=${ZH_DISPLAY_NAME}`)) {
     fail("Linux .desktop 必须是 Name=Git Keymaster 且 Name[zh_CN]=御钥师");
+  }
+}
+
+function assertWixEncoding(config, localeXml) {
+  const language = config.bundle?.windows?.wix?.language;
+  if (!language || typeof language !== "object" || Array.isArray(language)
+      || Object.keys(language).length !== 1
+      || language["en-US"]?.localePath !== "windows/wix-en-us.wxl") {
+    fail("英文 MSI 必须使用 windows/wix-en-us.wxl，避免中文品牌落入默认1252代码页");
+  }
+  const xml = localeXml.replace(/<!--[\s\S]*?-->/g, "");
+  const root = xml.match(/<WixLocalization\b([^>]*)>/)?.[1] || "";
+  if (!/\bCulture=["']en-us["']/i.test(root) || !/\bCodepage=["']936["']/.test(root)) {
+    fail("WiX locale 必须是英文 Culture=en-us 且数据库 Codepage=936");
+  }
+  for (const [id, expected] of [["TauriLanguage", "1033"], ["TauriCodepage", "936"]]) {
+    const value = xml.match(new RegExp(`<String\\b[^>]*\\bId=["']${id}["'][^>]*>\\s*([^<]*?)\\s*</String>`))?.[1];
+    expectEq(value, expected, `WiX ${id}`);
+  }
+}
+
+function testPreparedWixEncoding() {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "gkm-wix-prepare-test-"));
+  try {
+    for (const rel of [
+      "scripts/brand.mjs", "scripts/prepare-lang.mjs", "scripts/check-release-invariants.mjs",
+      "app/src-tauri/tauri.conf.json", "app/src-tauri/tauri.ios.conf.json", "app/src-tauri/Info.plist",
+      "app/src-tauri/windows/wix-en-us.wxl",
+    ]) {
+      const dest = path.join(fixtureRoot, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(path.join(rootDir, rel), dest);
+    }
+    fs.mkdirSync(path.join(fixtureRoot, "app/src-tauri/gen/android/app/src/main/res"), { recursive: true });
+    const configPath = path.join(fixtureRoot, "app/src-tauri/tauri.conf.json");
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    const identity = JSON.stringify([config.identifier, config.version, config.plugins.updater.pubkey]);
+    // Exercise an old config and prove prepare repairs it without dropping other settings.
+    config.bundle.windows.wix = { language: "en-US", fipsCompliant: true };
+    fs.writeFileSync(configPath, JSON.stringify(config));
+    const localePath = path.join(fixtureRoot, "app/src-tauri/windows/wix-en-us.wxl");
+    const locale = fs.readFileSync(localePath, "utf8");
+    let prepared = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = spawnSync(process.execPath, [path.join(fixtureRoot, "scripts/prepare-lang.mjs"), "unified"], {
+        cwd: fixtureRoot, encoding: "utf8",
+      });
+      if (result.status !== 0) fail(result.stderr || result.stdout || "prepare-lang fixture failed");
+      const text = fs.readFileSync(configPath, "utf8");
+      const after = JSON.parse(text);
+      assertWixEncoding(after, fs.readFileSync(localePath, "utf8"));
+      expectEq(after.bundle.windows.wix.fipsCompliant, true, "preserved WiX option");
+      expectEq(JSON.stringify([after.identifier, after.version, after.plugins.updater.pubkey]), identity, "package identity");
+      expectEq(fs.readFileSync(localePath, "utf8"), locale, "unchanged WiX locale");
+      if (attempt) expectEq(text, prepared, "idempotent prepare-lang config");
+      prepared = text;
+    }
+    const valid = JSON.parse(prepared);
+    for (const badXml of [
+      locale.replace('Codepage="936"', 'Codepage="1252"'),
+      locale.replace('Id="TauriCodepage">936', 'Id="TauriCodepage">1252'),
+      locale.replace('Id="TauriLanguage">1033', 'Id="TauriLanguage">2052'),
+    ]) {
+      let rejected = false;
+      try { assertWixEncoding(valid, badXml); } catch { rejected = true; }
+      if (!rejected) fail("WiX 代码页/语言错误未被发布校验拒绝");
+    }
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
   }
 }
 
@@ -503,6 +574,7 @@ export function checkSourceInvariants() {
 }
 
 function runSelfTest() {
+  testPreparedWixEncoding();
   if (IOS_BUNDLE_EXEC !== WIN_INSTALL_DIR || /[^\x00-\x7F]/.test(IOS_BUNDLE_EXEC)) {
     fail("IOS_BUNDLE_EXEC 必须是 ASCII，并与安装目录 GitKeymaster 一致");
   }
