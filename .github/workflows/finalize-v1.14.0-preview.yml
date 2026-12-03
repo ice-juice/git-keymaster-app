@@ -1,0 +1,86 @@
+# One-off finalization of the existing draft. No rebuild, tag rewrite or stable promotion.
+name: Finalize v1.14.0 preview only
+
+on:
+  push:
+    branches: [release]
+    paths: [.github/workflows/finalize-v1.14.0-preview.yml]
+
+concurrency:
+  group: finalize-v1.14.0-preview
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    if: github.repository == 'ice-juice/git-keymaster-app' && github.ref == 'refs/heads/release'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Require fixed tag, completed writers, current draft and unchanged stable Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/finalize-v1.14.0-preview.mjs guard
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Prepare existing signer and real application signature verifier
+        run: |
+          set -euo pipefail
+          node --test scripts/test-finalize-v1.14.0-preview.mjs
+          npm ci --prefix app
+          cargo build --locked --manifest-path scripts/preview-release-verifier/Cargo.toml
+
+      - name: Verify Windows provenance, all updater payloads and canonical notes before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/finalize-v1.14.0-preview.mjs prepare
+
+      - name: Rebuild and sign only the fixed draft update manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          node scripts/finalize-v1.14.0-preview.mjs guard
+          node scripts/sync-release-assets.mjs --pin-legacy v1.14.0
+
+      - name: Re-download and verify signed manifests, six slots, aliases and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/finalize-v1.14.0-preview.mjs validate
+
+      - name: Publish verified prerelease without changing stable Latest and read back public state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/finalize-v1.14.0-preview.mjs publish
+
+      - name: Retain exact verification evidence even if finalization stops
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: finalize-v1.14.0-preview-evidence
+          if-no-files-found: warn
+          path: |
+            .finalize-v1.14.0/*.json
+            .finalize-v1.14.0/*.txt
+            .finalize-v1.14.0/*.md
+            .finalize-v1.14.0/downloads/*.json
+            .finalize-v1.14.0/downloads/*.sig
