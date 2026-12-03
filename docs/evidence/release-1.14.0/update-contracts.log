@@ -1,0 +1,14 @@
+✔ CI partial manifests receive the build OS policy before signing (1.2598ms)
+✔ release policy rejects version mismatch and never lowers an existing OS floor (0.404ms)
+✔ minimum system version is authenticated and survives serialization (0.3275ms)
+✔ legacy clients cannot accept the new manifest with their old canonical payload (0.1437ms)
+✔ OS policy rejects malformed versions and delimiter injection (0.224ms)
+✔ preparation invalidates old signatures and platform merges preserve the policy (1.3943ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 121.9747

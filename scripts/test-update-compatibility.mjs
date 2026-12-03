@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { canonicalManifestPayload, attachManifestSignature } from "./sign-update-manifest.mjs";
-import { prepareMacosCompatibility } from "./prepare-update-compatibility.mjs";
+import { prepareMacosCompatibility, prepareReleaseCompatibility } from "./prepare-update-compatibility.mjs";
 import { injectAndroidAarch64, mergeLatestJson } from "./rename-release-assets.mjs";
 
 const doc = {
@@ -9,6 +9,22 @@ const doc = {
   minimumSystemVersions: { darwin: "14.0" },
   platforms: { "darwin-aarch64": { url: "https://example.invalid/update.tar.gz", signature: "PACKAGE_SIG" } },
 };
+const config = { version: "1.14.0", bundle: { macOS: { minimumSystemVersion: "14.0" } } };
+test("CI partial manifests receive the build OS policy before signing", () => {
+  const partial = { version: "1.14.0", platforms: { "windows-x86_64": { url: "https://example.invalid/a.exe", signature: "WIN" } }, manifestSignature: "STALE" };
+  const prepared = JSON.parse(prepareReleaseCompatibility(JSON.stringify(partial), "v1.14.0", config));
+  assert.equal(prepared.minimumSystemVersions.darwin, "14.0");
+  assert.equal(prepared.manifestSignature, undefined);
+  assert.ok(prepared.platforms["windows-x86_64"]);
+  assert.match(canonicalManifestPayload(prepared), /^git-keymaster-update-manifest-v2\n/);
+});
+test("release policy rejects version mismatch and never lowers an existing OS floor", () => {
+  assert.throws(() => prepareReleaseCompatibility(JSON.stringify(doc), "v1.13.1", config));
+  assert.throws(() => prepareReleaseCompatibility(JSON.stringify({ ...doc, version: "1.13.1" }), "v1.14.0", config));
+  assert.throws(() => prepareReleaseCompatibility(JSON.stringify(doc), "v1.14.0", { ...config, bundle: {} }));
+  const higher = JSON.parse(prepareReleaseCompatibility(JSON.stringify({ ...doc, minimumSystemVersions: { darwin: "15.4" } }), "v1.14.0", config));
+  assert.equal(higher.minimumSystemVersions.darwin, "15.4");
+});
 test("minimum system version is authenticated and survives serialization", () => {
   let signedPayload;
   const result = JSON.parse(attachManifestSignature(JSON.stringify(doc), bytes => {

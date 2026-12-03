@@ -4,6 +4,26 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { canonicalManifestPayload, serializeLatestJson } from "./sign-update-manifest.mjs";
 
+/** Bind every partial CI manifest to the version and OS floor being built. */
+export function prepareReleaseCompatibility(text, tag, config) {
+  const data = JSON.parse(text);
+  if (tag !== `v${config.version}` || data.version !== config.version) {
+    throw new Error("Release tag, manifest and build versions must match");
+  }
+  const minimum = config.bundle?.macOS?.minimumSystemVersion;
+  if (typeof minimum !== "string" || !/^\d+(?:\.\d+){0,2}$/.test(minimum) || Number(minimum.split(".")[0]) < 14) {
+    throw new Error("Release configuration must declare macOS 14.0 or later");
+  }
+  canonicalManifestPayload(data);
+  const previous = data.minimumSystemVersions?.darwin;
+  const parts = value => value.split(".").map(Number).concat([0, 0]).slice(0, 3);
+  const higher = previous && parts(previous).reduce((order, part, i) => order || part - parts(minimum)[i], 0) > 0;
+  data.minimumSystemVersions = { ...data.minimumSystemVersions, darwin: higher ? previous : minimum };
+  delete data.manifestSignature;
+  canonicalManifestPayload(data);
+  return serializeLatestJson(data);
+}
+
 export function prepareMacosCompatibility(text, minimum = "14.0") {
   const data = JSON.parse(text);
   if (!Object.keys(data.platforms || {}).some(key => key.startsWith("darwin-"))) {

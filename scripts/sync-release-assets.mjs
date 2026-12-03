@@ -24,6 +24,12 @@ import {
   rewriteLatestJson,
 } from "./rename-release-assets.mjs";
 import { signFileWithTauri, signLatestJsonFile } from "./sign-update-manifest.mjs";
+import { prepareReleaseCompatibility } from "./prepare-update-compatibility.mjs";
+
+function withBuildCompatibility(text, tag) {
+  const config = JSON.parse(fs.readFileSync(new URL("../app/src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+  return prepareReleaseCompatibility(text, tag, config);
+}
 
 const REPO = "ice-juice/git-keymaster-app";
 export const REQUIRED_DESKTOP_PLATFORM_KEYS = [
@@ -378,7 +384,7 @@ function publishUnifiedManifest(tag, mapping) {
     const downloadedPath = downloadReleaseFile(tag, "latest.json", tmp);
     const downloaded = Boolean(downloadedPath);
     const existingText = downloaded ? fs.readFileSync(downloadedPath, "utf8") : "";
-    const merged = injectAndroidAarch64(mergeLatestJson(existingText, incomingText), tag);
+    const merged = withBuildCompatibility(injectAndroidAarch64(mergeLatestJson(existingText, incomingText), tag), tag);
     const verdict = evaluateManifestUpload({
       existingText,
       incomingText,
@@ -436,7 +442,7 @@ function mergeAndroidManifest(tag) {
     const version = tag.replace(/^v/, "");
     const incomingText = buildAndroidLatestJson(version, tag);
     const apkSig = readAndroidApkSignature(tag, version, tmp);
-    const merged = injectAndroidAarch64(existingText, tag, version, apkSig);
+    const merged = withBuildCompatibility(injectAndroidAarch64(existingText, tag, version, apkSig), tag);
     const verdict = evaluateManifestUpload({
       existingText,
       incomingText,
@@ -608,7 +614,7 @@ function pinLegacyLatest(tag) {
       const sigPath = downloadReleaseFile(tag, sigName, tmp);
       return sigPath ? fs.readFileSync(sigPath, "utf8") : "";
     });
-    pinned = injectAndroidAarch64(pinned, tag, version, apkSig);
+    pinned = withBuildCompatibility(injectAndroidAarch64(pinned, tag, version, apkSig), tag);
     const verdict = evaluatePinCanonical(pinned);
     if (!verdict.ok) {
       console.error(`[sync] ${verdict.reason}`);
