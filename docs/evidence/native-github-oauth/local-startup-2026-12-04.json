@@ -1,0 +1,41 @@
+{
+  "recordedOn": "2026-12-04",
+  "sourceCommit": "6e72a7be9e44da94d79a55215cd47b1648665dd7",
+  "platform": "Windows x64",
+  "buildProfile": "dev with tauri/custom-protocol",
+  "clientIdEmbedded": true,
+  "binarySha256": "1d03db0657030d381e2fd8a4e25b0cd4c2629f33691541785f40466b4a4a4e3d",
+  "frontendBuild": "passed",
+  "nativeBuild": "passed after restarting the stalled native build with one job",
+  "nativeBuildCommand": "cargo build --locked --bins --features tauri/custom-protocol --jobs 1",
+  "nativeBuildWarnings": ["unused import collect_blob_hashes in sync/engine.rs"],
+  "startup": {
+    "windowTitle": "御钥师",
+    "respondingObserved": true,
+    "webviewUrl": "http://tauri.localhost/",
+    "separateProfileDirectories": true,
+    "windowsUserIsolation": false
+  },
+  "reportedUnexpectedExit": {
+    "rootCause": "not established",
+    "originalExitCode": null,
+    "observedWarning": "SSH agent Unix socket path exceeded its length limit in the acceptance profile",
+    "fixed": false
+  },
+  "subsequentMonitoredRun": {
+    "startedAt": "2026-12-03T15:52:18.099830+00:00",
+    "endedAt": "2026-12-03T18:49:01.877333+00:00",
+    "exitCode": 0,
+    "exitCodeHex": "0x00000000",
+    "stderr": "Failed to unregister class Chrome_WidgetWin_0. Error = 1412",
+    "exitTrigger": "not established",
+    "onboardingStatus": "completed",
+    "workspaceConfigured": false
+  },
+  "realAccountAuthorizationVerified": false,
+  "tokenExchangeAndRefreshVerified": false,
+  "credentialPersistenceAndRecoveryVerified": false,
+  "publicKeyUploadVerified": false,
+  "overallAcceptance": "incomplete",
+  "newReleaseRequested": false
+}
