@@ -13,12 +13,16 @@ import { forgetAgentStatus } from "./lib/agentCache";
 import { createLatestReader } from "./shared/latestRead";
 import { clearAllDrafts } from "./shared/noteDrafts";
 import { invalidateSensitiveAssets } from "./lib/secureAssets";
+import { acceptSecurityGate, OPEN_SECURITY_GATE, type SecurityGate } from "./shared/securityGate";
+import { invalidateRecoverySession } from "./shared/recoverySession";
 
 type StatusPull = { ok: true; status: VaultStatus } | { ok: false };
 
 const pullVaultStatus = createLatestReader<StatusPull>();
 
 interface AppStore {
+  securityGate: SecurityGate;
+  applySecurityGate: (gate: SecurityGate) => void;
   status: VaultStatus | null;
   loading: boolean;
   statusError: boolean;
@@ -47,6 +51,18 @@ const initialTheme = getSavedTheme();
 applyTheme(initialTheme);
 
 export const useApp = create<AppStore>((set, get) => ({
+  securityGate: OPEN_SECURITY_GATE,
+  applySecurityGate: (incoming) => {
+    const previous = get().securityGate;
+    const gate = acceptSecurityGate(previous, incoming);
+    if (gate === previous) return;
+    if (gate.covered) {
+      invalidateSensitiveAssets();
+      clearAllDrafts();
+      set(s => ({ securityGate: gate, status: s.status ? { ...s.status, unlocked: false } : null,
+        playUnlockAnim: false, dataVersion: s.dataVersion + 1 }));
+    } else set({ securityGate: gate });
+  },
   status: null,
   loading: true,
   statusError: false,
@@ -89,6 +105,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set({ theme: next });
   },
   refresh: async () => {
+    const securityGeneration = get().securityGate.generation;
     await pullVaultStatus(
       async () => {
         try {
@@ -99,6 +116,7 @@ export const useApp = create<AppStore>((set, get) => ({
         }
       },
       (result) => {
+        if (get().securityGate.generation !== securityGeneration) return;
         if (!result.ok) {
           invalidateSensitiveAssets();
           set({ loading: false, statusError: true });
@@ -110,7 +128,7 @@ export const useApp = create<AppStore>((set, get) => ({
           clearAllDrafts();
         }
         set({
-          status: result.status,
+          status: get().securityGate.covered ? { ...result.status, unlocked: false } : result.status,
           loading: false,
           statusError: false,
           writesLocked: !!result.status.writesLocked,
@@ -120,6 +138,7 @@ export const useApp = create<AppStore>((set, get) => ({
     );
   },
   lock: async () => {
+    invalidateRecoverySession("manualLock");
     invalidateSensitiveAssets();
     await api.vaultLock();
     forgetAgentStatus();

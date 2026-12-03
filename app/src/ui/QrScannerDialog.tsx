@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FC } from "react";
 import { createRoot } from "react-dom/client";
+import { listen } from "@tauri-apps/api/event";
 import { X, Zap, ZapOff, Image as ImageIcon, CameraOff, RefreshCw, SwitchCamera } from "lucide-react";
 import jsQR from "jsqr";
 import { pickQrFromGallery } from "../lib/qrCapture";
-import { api } from "../lib/ipc";
+import { api, errMessage } from "../lib/ipc";
 import { i18n, displayNameForLocale } from "../lib/i18n";
 import { isIOS, isMobilePlatform } from "../lib/platform";
 import {
@@ -98,9 +99,16 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraAttempt = useRef(0);
+  const pendingPermissionAttempt = useRef<string | null>(null);
+  const openRef = useRef(open);
+  const onCloseRef = useRef(onClose);
+  openRef.current = open;
+  onCloseRef.current = onClose;
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [permissionSettingsAvailable, setPermissionSettingsAvailable] = useState(false);
   const [torchAvailable, setTorchAvailable] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [loadingCamera, setLoadingCamera] = useState(true);
@@ -116,6 +124,12 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
   onFrameRef.current = onFrame;
 
   // 停止所有摄像头轨道
+  const cancelPendingPermission = () => {
+    const id = pendingPermissionAttempt.current;
+    pendingPermissionAttempt.current = null;
+    if (id) void api.cancelCameraPermission(id).catch(() => {});
+  };
+
   const stopStream = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => {
@@ -129,8 +143,35 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!open) return;
+    let disposed = false;
+    const unsubscribe: Array<() => void> = [];
+    const stopForLock = () => {
+      if (disposed) return;
+      ++cameraAttempt.current;
+      cancelPendingPermission();
+      stopStream();
+      onCloseRef.current();
+    };
+    const subscriptions = [
+      listen("vault-auto-locked", stopForLock),
+      listen("vault-session-invalidated", stopForLock),
+      listen<{ covered: boolean }>("vault-security-gate", event => { if (event.payload.covered) stopForLock(); }),
+    ];
+    for (const subscription of subscriptions) void subscription.then(off => {
+      if (disposed) off(); else unsubscribe.push(off);
+    }).catch(() => {});
+    return () => { disposed = true; unsubscribe.forEach(off => off()); };
+  }, [open]);
+
   // 启动摄像头：先向系统申请 CAMERA 运行时权限，再打开镜头
   const startCamera = async (preferredId?: string | null) => {
+    const attempt = ++cameraAttempt.current;
+    const current = () => openRef.current && cameraAttempt.current === attempt;
+    cancelPendingPermission();
+    const permissionAttempt = crypto.randomUUID();
+    pendingPermissionAttempt.current = permissionAttempt;
     stopStream();
     setCameraError(null);
     setPermissionDenied(false);
@@ -139,12 +180,18 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
     setLoadingCamera(true);
 
     try {
-      const perm = await api.requestCameraPermission();
-      if (!perm.granted) {
+      const perm = await api.requestCameraPermission(permissionAttempt);
+      if (pendingPermissionAttempt.current === permissionAttempt) pendingPermissionAttempt.current = null;
+      if (!current()) return;
+      setPermissionSettingsAvailable(perm.settingsAvailable ?? mobile);
+      // Platforms without a permission query let getUserMedia make the decision.
+      if (!perm.granted && perm.state !== "unknown") {
         setPermissionDenied(true);
         setLoadingCamera(false);
         setCameraError(
-          perm.permanentlyDenied
+          perm.state === "restricted"
+            ? i18n.t("qrscan.permRestricted", { defaultValue: "Camera access is restricted by the system or administrator." })
+            : perm.permanentlyDenied
             ? i18n.t(mobile ? "qrscan.permDeniedSettings" : "qrscan.permDeniedDesktop", { name: brand })
             : i18n.t("qrscan.permNeeded"),
         );
@@ -161,6 +208,7 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
         ios,
         highRes: continuousRef.current,
       });
+      if (!current()) { stream.getTracks().forEach((track) => track.stop()); return; }
       streamRef.current = stream;
 
       if (videoRef.current) {
@@ -194,6 +242,8 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
 
       setLoadingCamera(false);
     } catch (err: any) {
+      if (pendingPermissionAttempt.current === permissionAttempt) pendingPermissionAttempt.current = null;
+      if (!current()) return;
       setLoadingCamera(false);
       const name = err?.name || "";
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
@@ -203,6 +253,8 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
         );
       } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
         setCameraError(i18n.t("qrscan.noCamera"));
+      } else if (name === "NotReadableError" || name === "TrackStartError") {
+        setCameraError(i18n.t("qrscan.cameraBusy", { defaultValue: "The camera is busy or unavailable. Close other camera apps, then retry." }));
       } else {
         setCameraError(
           i18n.t("qrscan.openFailed", { error: err?.message || i18n.t("qrscan.unknownError") }),
@@ -383,6 +435,8 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
     const onVis = () => {
       if (cancelled) return;
       if (document.visibilityState === "hidden") {
+        ++cameraAttempt.current;
+        cancelPendingPermission();
         stopStream();
         return;
       }
@@ -543,6 +597,8 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
 
     return () => {
       cancelled = true;
+      ++cameraAttempt.current;
+      cancelPendingPermission();
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("pageshow", onVis);
@@ -617,11 +673,11 @@ export const QrScannerDialog: FC<QrScannerDialogProps> = ({
             >
               <RefreshCw size={14} /> {i18n.t("qrscan.retry")}
             </button>
-            {permissionDenied && mobile && (
+            {permissionDenied && permissionSettingsAvailable && (
               <button
                 type="button"
                 className="btn ghost sm"
-                onClick={() => api.openAppPermissionSettings().catch(() => {})}
+                onClick={() => api.openAppPermissionSettings("camera").catch((error) => setCameraError(errMessage(error)))}
               >
                 {i18n.t("qrscan.openSettings")}
               </button>

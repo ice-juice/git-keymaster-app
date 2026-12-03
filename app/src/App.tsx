@@ -66,6 +66,7 @@ export default function App() {
   const { t } = useTranslation();
   const {
     status,
+    securityGate,
     loading,
     statusError,
     refresh,
@@ -232,7 +233,9 @@ export default function App() {
   }
 
   let screen: ReactNode;
-  if (loading) {
+  if (securityGate.covered) {
+    screen = <div className="center-stage" role="status">{t("common.loading")}</div>;
+  } else if (loading) {
     screen = (
       <div className="center-stage">
         <div className="muted">{t("common.loading")}</div>

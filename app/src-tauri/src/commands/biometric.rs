@@ -41,7 +41,7 @@ pub fn biometric_enable(
         let cfg = recover_lock(&state.config);
         crate::app_config::clamp_biometric_method(&cfg.biometric_method)
     };
-    biometric::enable(&auth_vault, &method)?;
+    let pending = biometric::prepare_enrollment(&auth_vault, &method)?;
     let mut cfg = recover_lock(&state.config);
     let guard = recover_lock(&state.vault);
     if state.session_epoch.load(Ordering::SeqCst) != epoch
@@ -50,13 +50,9 @@ pub fn biometric_enable(
             .as_ref()
             .is_some_and(|v| v.is_unlocked() && v.workspace_id() == auth_vault.workspace_id())
     {
-        let _ = biometric::disable();
         return Err(AppError::Locked);
     }
-    cfg.biometric_unlock_enabled = true;
-    cfg.biometric_reveal_enabled = true;
-    cfg.biometric_method = method;
-    cfg.save()
+    pending.commit(&mut cfg, method)
 }
 
 #[tauri::command(async)]

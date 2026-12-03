@@ -1,0 +1,3 @@
+Target: x86_64-apple-darwin. Actual workspace_path source and tests; type check only, no Apple execution.
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s
+Exit code: 0

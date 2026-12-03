@@ -57,6 +57,7 @@ function assertChineseDefaults() {
   expectEq(tauriConf.productName, ZH_DISPLAY_NAME, "tauri.conf.json productName");
   expectEq(tauriConf.app?.windows?.[0]?.title, ZH_DISPLAY_NAME, "tauri.conf.json window title");
   expectEq(tauriConf.mainBinaryName, MAIN_BINARY, "tauri.conf.json mainBinaryName");
+  expectEq(tauriConf.bundle?.macOS?.minimumSystemVersion, "14.0", "macOS minimum system version");
 
   const plist = read("app/src-tauri/Info.plist");
   expectEq(plistString(plist, "CFBundleDisplayName"), ZH_DISPLAY_NAME, "Info.plist CFBundleDisplayName");
@@ -129,6 +130,15 @@ export function assertUnifiedPackaging() {
   }
   const zhStrings = read(zhLproj);
   const enStrings = read(enLproj);
+  const plist = read("app/src-tauri/Info.plist");
+  for (const key of ["NSDocumentsFolderUsageDescription", "NSDesktopFolderUsageDescription", "NSDownloadsFolderUsageDescription", "NSRemovableVolumesUsageDescription", "NSNetworkVolumesUsageDescription"]) {
+    if (!plistString(plist, key) || !zhStrings.includes(`${key} =`) || !enStrings.includes(`${key} =`)) {
+      fail(`macOS purpose string missing: ${key}`);
+    }
+  }
+  if (plist.includes("NSFaceIDUsageDescription") || zhStrings.includes("NSFaceIDUsageDescription") || enStrings.includes("NSFaceIDUsageDescription")) {
+    fail("macOS resources must not inherit the iOS Face ID purpose string");
+  }
   if (!zhStrings.includes(ZH_DISPLAY_NAME)) {
     fail("zh_CN.lproj 必须包含「御钥师」");
   }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../lib/i18n";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -75,10 +75,12 @@ export function pwStrength(pw: string): string {
 
 export function useInitModel(variant: "desktop" | "mobile") {
   const { t } = useTranslation();
-  const { refresh, theme, toggleTheme } = useApp();
+  const { refresh, theme, toggleTheme, securityGate } = useApp();
   const [mode, setMode] = useState<Mode | null>(null);
   const [step, setStep] = useState(0);
-  const [path, setPath] = useState("");
+  const [path, setRawPath] = useState("");
+  const [pathRiskId, setPathRiskId] = useState<string | null>(null);
+  const [acknowledgedRisk, setAcknowledgedRisk] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -98,6 +100,18 @@ export function useInitModel(variant: "desktop" | "mobile") {
   const [includeRepos, setIncludeRepos] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideTab, setGuideTab] = useState<S3GuideProvider>("r2");
+  useEffect(() => {
+    if (securityGate.covered) {
+      // The external system-lock signal must revoke any password/recovery draft immediately.
+      // oxlint-disable-next-line react/set-state-in-effect
+      setPw(""); setPw2(""); setRecovery(""); setConfirm(""); setCreatedPw(""); setRestoreKey(""); setS3(emptyS3()); setShowSecret(false); setPreview(null);
+    }
+  }, [securityGate.covered, securityGate.generation]);
+
+  function ensureCurrentSecurity(generation: number) {
+    const gate = useApp.getState().securityGate;
+    if (gate.covered || gate.generation !== generation) throw new Error(t("init.securityStateChanged", { defaultValue: "安全状态已变化，旧操作结果已丢弃。已创建的保险库保留，可通过找回工作空间入口重新定位。" }));
+  }
 
   const compact = variant === "mobile";
   const steps = mode === "restore"
@@ -106,6 +120,15 @@ export function useInitModel(variant: "desktop" | "mobile") {
   const strength = t(`init.${pwStrengthKey(pw)}`);
   const alreadyCreated = !!createdPath;
   const switchingPath = alreadyCreated && !samePath(path, createdPath);
+
+  function setPath(next: string) {
+    setRawPath(next);
+    setPathRiskId(null);
+    setAcknowledgedRisk(null);
+    setWarning(null);
+  }
+
+  function acceptPathRisk(accepted: boolean) { setAcknowledgedRisk(accepted ? pathRiskId : null); }
 
   function resetErr() {
     setErr("");
@@ -188,6 +211,7 @@ export function useInitModel(variant: "desktop" | "mobile") {
       setPath(selected);
       const r = await api.checkWorkspacePath(selected);
       setWarning(r.warning);
+      setPathRiskId(r.riskId ?? null);
       if (r.error) setErr(r.error);
     } catch (e) {
       setErr(errMessage(e));
@@ -200,7 +224,9 @@ export function useInitModel(variant: "desktop" | "mobile") {
     try {
       const r = await api.checkWorkspacePath(path);
       setWarning(r.warning);
+      setPathRiskId(r.riskId ?? null);
       if (r.error) return setErr(r.error);
+      if (r.riskId && acknowledgedRisk !== r.riskId) return setErr(t("init.cloudRiskRequired", { defaultValue: "请确认当前云盘目录的风险，或选择本地持久目录" }));
       setStep(1);
     } catch (e) {
       setErr(errMessage(e));
@@ -212,7 +238,9 @@ export function useInitModel(variant: "desktop" | "mobile") {
     if (pw.length < 8) return setErr(t("init.pwMin"));
     if (pw !== pw2) return setErr(t("init.pwMismatch"));
     const started = beginWait(t("init.transitionCreating"));
+    const securityGeneration = useApp.getState().securityGate.generation;
     try {
+      ensureCurrentSecurity(securityGeneration);
       if (createdPath && samePath(path, createdPath)) {
         if (pw !== createdPw) {
           await api.changePassword(createdPw, pw);
@@ -223,7 +251,8 @@ export function useInitModel(variant: "desktop" | "mobile") {
       }
       const ws = await ensureWorkspacePath();
       if (!ws) return;
-      const r = await api.vaultInit(ws, pw);
+      const r = await api.vaultInit(ws, pw, acknowledgedRisk ?? undefined);
+      ensureCurrentSecurity(securityGeneration);
       setRecovery(r.recoveryKey);
       setCreatedPath(ws);
       setCreatedPw(pw);
@@ -346,8 +375,11 @@ export function useInitModel(variant: "desktop" | "mobile") {
     if (!restoreKey.trim()) return setErr(t("init.needRestoreKey"));
     const started = beginWait(t("init.transitionVerify"));
     setPreview(null);
+    const securityGeneration = useApp.getState().securityGate.generation;
     try {
+      ensureCurrentSecurity(securityGeneration);
       const r = await api.previewCloudRestore(s3, restoreKey);
+      ensureCurrentSecurity(securityGeneration);
       setPreview(r);
       if (!r.hasManifest) {
         setErr(t("init.noManifest"));
@@ -365,7 +397,9 @@ export function useInitModel(variant: "desktop" | "mobile") {
     if (pw !== pw2) return setErr(t("init.pwMismatch"));
     if (!preview?.hasManifest) return setErr(t("init.needPreview"));
     const started = beginWait(t("init.transitionRestoring"));
+    const securityGeneration = useApp.getState().securityGate.generation;
     try {
+      ensureCurrentSecurity(securityGeneration);
       const ws = await ensureWorkspacePath();
       if (!ws) return;
       const r = await api.restoreFromCloud({
@@ -374,7 +408,9 @@ export function useInitModel(variant: "desktop" | "mobile") {
         recoveryKey: restoreKey,
         syncConfig: s3,
         includeRepos,
+        riskAcknowledgement: acknowledgedRisk ?? undefined,
       });
+      ensureCurrentSecurity(securityGeneration);
       setRestoreResult(r.message);
       setStep(4);
     } catch (e) {
@@ -473,6 +509,9 @@ export function useInitModel(variant: "desktop" | "mobile") {
     step,
     path,
     warning,
+    pathRiskId,
+    acknowledgedRisk,
+    acceptPathRisk,
     pw,
     pw2,
     recovery,

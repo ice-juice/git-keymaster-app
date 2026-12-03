@@ -6,6 +6,14 @@ import App from './App.tsx'
 import { OnboardingBoundary } from './ui/OnboardingBoundary'
 import { LocaleProvider } from './lib/locale'
 import { isAndroid, isIOS, resolvePlatform } from './platform/resolve'
+import { ConfigMigrationDialog } from './ui/ConfigMigrationDialog'
+import { SecurityGateHost } from './ui/SecurityGateHost'
+import { useApp } from './store'
+
+async function configurationRecovered() {
+  await useApp.getState().refresh()
+  window.dispatchEvent(new Event('configuration-recovered'))
+}
 
 /**
  * 启动引导：先把平台写进 <html data-platform>，样式据此分流；
@@ -23,6 +31,8 @@ async function bootstrap() {
     <StrictMode>
       <LocaleProvider>
         <OnboardingBoundary><App /></OnboardingBoundary>
+        {platform === 'desktop' && <ConfigMigrationDialog onResolved={configurationRecovered} />}
+        <SecurityGateHost />
       </LocaleProvider>
     </StrictMode>,
   )

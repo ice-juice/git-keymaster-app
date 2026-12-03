@@ -182,6 +182,10 @@
     "useNoun": "使用{{name}}"
   },
   "init": {
+    "securityStateChanged": "安全状态已变化，旧操作结果已丢弃。已创建的保险库保留，可通过找回工作空间入口重新定位。",
+    "cloudRiskRequired": "请确认当前云盘目录的风险，或选择本地持久目录",
+    "cloudRiskAccept": "我了解此云盘目录的并发写入和文件丢失风险，仍要继续",
+    "locateExisting": "找回原工作空间 / 本地备份",
     "sidebarCreate": "工作空间初始化",
     "sidebarRestore": "从云端恢复",
     "wizardSteps": "向导步骤",
@@ -503,6 +507,15 @@
     "screenshotAllowTip": "默认关闭，防止验证码和密钥被系统截图、录屏或投屏截走。需要备份二维码或给客服看界面时再打开。",
     "screenshotAllowHint": "打开后可以截到本应用画面；关掉立即恢复防护",
     "screenshotHintExclude": "默认禁止系统截图、录屏和部分投屏捕获本应用画面（可能看到黑屏）。打开后可自行截图备份二维码或分享界面。",
+    "configurationRecovery": "配置迁移与工作空间恢复",
+    "screenshotPreferenceSaved": "保护偏好已保存；系统截图与现代录屏仍可能包含窗口内容。",
+    "screenshotAppliedAdvisory": "系统已接受窗口分享偏好，这不代表截图或录屏已被阻止。",
+    "screenshotApplyFailed": "系统未能应用窗口分享偏好，请重试；当前画面可能被捕获。",
+    "screenshotApplyUnknown": "尚未确认系统是否应用了窗口分享偏好。",
+    "bioAclVerified": "本次会话已通过系统钥匙串认证。登记绑定当前设备及生物识别录入集。",
+    "bioAclPending": "系统认证能力与保险库登记分别检查；尚未在本次会话验证受保护的钥匙串条目。",
+    "bioAclRecovery": "系统认证未完成时，请使用访问密码或恢复密钥解锁，再检查或重新登记生物识别。",
+    "screenshotHintBestEffort": "macOS 仅能尽力减少部分工具捕获。系统截图与现代录屏仍可能包含本应用内容，不能将此开关作为防泄露保证。",
     "screenshotHintOverlay": "系统不允许彻底禁止截屏。关闭时会在切到后台时隐藏画面，避免任务切换器预览泄露；系统仍可能允许截屏。",
     "screenshotHintUnsupported": "当前系统无法拦截截屏。此开关会记住你的偏好，但本机截图仍可能拍到界面。",
     "screenshotOn": "已允许截屏，可以截到本应用画面",
@@ -1204,6 +1217,8 @@
     "lockerStepFailed": "失败"
   },
   "qrscan": {
+    "permRestricted": "相机受到系统策略限制，请检查设备管理设置",
+    "cameraBusy": "相机被占用或暂时不可用，请关闭其他相机应用后重试",
     "title": "扫描二维码",
     "hint": "将二维码放入框内，即可自动扫描",
     "close": "关闭",
@@ -1638,6 +1653,7 @@
     "confirm": "确认"
   },
   "totp": {
+    "screenScanPending": "正在扫描屏幕，可以取消；也可改用图片或 URI 导入",
     "newGroup": "+ 新建分组",
     "search": "搜索平台 / 账号 / 备注",
     "cards": "卡片",

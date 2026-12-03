@@ -1,0 +1,18 @@
+   Compiling app v1.13.1 (<项目根目录>\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 06s
+     Running unittests src\lib.rs (app\src-tauri\target\debug\deps\app_lib-e84b379c66e9813d.exe)
+
+running 11 tests
+test autolock::tests::fast_reunlock_after_background_does_not_lock_again ... ok
+test autolock::tests::idle_locks_only_at_or_past_threshold ... ok
+test autolock::tests::locked_sample_does_not_lock_again ... ok
+test autolock::tests::long_wall_jump_is_sleep ... ok
+test autolock::tests::ordinary_scheduling_delay_is_not_sleep ... ok
+test autolock::tests::stale_or_early_resume_cannot_reveal_a_window ... ok
+test autolock::tests::unlock_touch_cancels_pending_idle_relock_but_not_sleep ... ok
+test autolock::tests::vault_wait_is_not_sleep ... ok
+test autolock::tests::workstation_query_is_well_formed ... ok
+test autolock::tests::zero_minutes_never_idle_locks ... ok
+test commands::window::tests::close_actions_are_known ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 554 filtered out; finished in 0.01s

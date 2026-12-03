@@ -123,11 +123,8 @@ pub fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 
     let cfg = recover_lock(&state.config);
     let vault = recover_lock(&state.vault);
-    let initialized = cfg
-        .workspace_path
-        .as_ref()
-        .map(|p| Vault::exists(&PathBuf::from(p)))
-        .unwrap_or(false);
+    // A configured-but-inaccessible vault is a recovery case, never a new user.
+    let initialized = cfg.workspace_path.is_some();
     let workspace_id = vault.as_ref().map(|v| v.workspace_id().to_string());
     let unlocked = vault.as_ref().map(|v| v.is_unlocked()).unwrap_or(false);
     let workspace_path = cfg.workspace_path.clone();
@@ -161,14 +158,15 @@ pub fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 
 /// 移动端固定保险库目录；已有库时优先返回实际路径。桌面端也返回同一约定（前端只在手机上用）。
 #[tauri::command]
-pub fn default_workspace_path() -> String {
+pub fn default_workspace_path() -> Result<String> {
+    crate::identity::ensure_persistent_config_base()?;
     #[cfg(mobile)]
     if let Some(found) = discover_existing_workspace() {
-        return found.to_string_lossy().into_owned();
+        return Ok(found.to_string_lossy().into_owned());
     }
-    crate::identity::workspace_dir()
+    Ok(crate::identity::workspace_dir()
         .to_string_lossy()
-        .into_owned()
+        .into_owned())
 }
 
 /// 检测工作空间路径：非法字符拒绝；空格 / 非 ASCII / 同步盘只警告。
@@ -183,11 +181,16 @@ pub fn vault_init(
     state: State<'_, AppState>,
     path: String,
     password: String,
+    risk_acknowledgement: Option<String>,
 ) -> Result<InitResult> {
     crate::commands::ensure_writes_allowed(&state)?;
     validate_new_access_password(&password)?;
     let password = zeroize::Zeroizing::new(password);
-    crate::workspace_path::reject_if_invalid(&path)?;
+    crate::identity::ensure_persistent_config_base()?;
+    if let Some(problem) = recover_lock(&state.config).load_error.clone() {
+        return Err(AppError::Invalid(problem));
+    }
+    crate::workspace_path::authorize_new(&path, risk_acknowledgement.as_deref())?;
     let root = PathBuf::from(&path);
     if Vault::exists(&root) {
         // 库已在，但本机 config 可能没记下路径（手机上 JS/Rust 数据目录曾分叉）。
@@ -200,38 +203,26 @@ pub fn vault_init(
         }
         return Err(AppError::AlreadyInitialized(path));
     }
+    let expected_epoch = state
+        .session_epoch
+        .load(std::sync::atomic::Ordering::SeqCst);
+    let security_generation = crate::autolock::security_gate_state().generation;
     let kdf: KdfParams = calibrate(DEFAULT_TARGET_MS);
     let (vault, recovery_key) = Vault::init(&root, &password, kdf)?;
+    let recovery_key = zeroize::Zeroizing::new(recovery_key);
     let workspace_id = vault.workspace_id().to_string();
-
-    // 记录工作空间路径（非机密）。
-    {
-        let mut cfg = recover_lock(&state.config);
-        if state.reset_busy.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(AppError::Busy);
-        }
-        cfg.workspace_path = Some(path);
-        cfg.save()?;
-    }
-    {
-        let mut current = recover_lock(&state.vault);
-        if state.reset_busy.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(AppError::Busy);
-        }
-        state
-            .session_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if let Some(old) = current.as_mut() {
-            old.lock();
-        }
-        *current = Some(vault);
-    }
-    recover_lock(&state.unlock_guard).reset();
-    grant_grace_if_configured(&state);
-    let _ = crate::sys::adopt_ssh_config(&root);
+    adopt_unlocked_vault(
+        &state,
+        vault,
+        path,
+        None,
+        expected_epoch,
+        security_generation,
+    )?;
+    verify_adoption_state(&state, expected_epoch.wrapping_add(1), security_generation)?;
 
     Ok(InitResult {
-        recovery_key,
+        recovery_key: recovery_key.to_string(),
         workspace_id,
     })
 }
@@ -242,25 +233,27 @@ pub(crate) fn adopt_unlocked_vault(
     vault: crate::vault::Vault,
     workspace_path: String,
     cloud_sync: Option<crate::sync::s3::S3Config>,
+    expected_epoch: u64,
+    security_generation: u64,
 ) -> Result<()> {
-    crate::commands::ensure_writes_allowed(state)?;
-    {
-        let mut cfg = recover_lock(&state.config);
-        if state.reset_busy.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(AppError::Busy);
-        }
-        cfg.workspace_path = Some(workspace_path.clone());
-        if let Some(sync) = cloud_sync {
-            cfg.cloud_sync = Some(sync);
-        }
-        cfg.save()?;
-    }
+    verify_adoption_state(state, expected_epoch, security_generation)?;
     let root = PathBuf::from(&workspace_path);
     {
+        let mut cfg = recover_lock(&state.config);
         let mut current = recover_lock(&state.vault);
-        if state.reset_busy.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(AppError::Busy);
+        verify_adoption_state(state, expected_epoch, security_generation)?;
+        let mut next = cfg.clone();
+        next.workspace_path = Some(workspace_path);
+        if let Some(sync) = cloud_sync {
+            next.cloud_sync = Some(sync);
         }
+        next.save()?;
+        if let Err(error) = verify_adoption_state(state, expected_epoch, security_generation) {
+            // Both config and vault mutexes are held; restore the old reference if the system locked during disk replacement.
+            cfg.save()?;
+            return Err(error);
+        }
+        *cfg = next;
         state
             .session_epoch
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -273,6 +266,25 @@ pub(crate) fn adopt_unlocked_vault(
     crate::commands::hydrate_config_secrets(state);
     grant_grace_if_configured(state);
     let _ = crate::sys::adopt_ssh_config(&root);
+    verify_adoption_state(state, expected_epoch.wrapping_add(1), security_generation)?;
+    Ok(())
+}
+
+fn verify_adoption_state(
+    state: &AppState,
+    expected_epoch: u64,
+    security_generation: u64,
+) -> Result<()> {
+    crate::commands::ensure_writes_allowed(state)?;
+    if state
+        .session_epoch
+        .load(std::sync::atomic::Ordering::SeqCst)
+        != expected_epoch
+        || crate::autolock::security_gate_state().generation != security_generation
+        || crate::autolock::security_gate_closed()
+    {
+        return Err(AppError::Locked);
+    }
     Ok(())
 }
 
@@ -282,6 +294,9 @@ pub(crate) fn ensure_loaded(state: &AppState) -> Result<()> {
     }
     let cfg_path = {
         let cfg = recover_lock(&state.config);
+        if let Some(problem) = &cfg.load_error {
+            return Err(AppError::Invalid(problem.clone()));
+        }
         cfg.workspace_path.clone()
     };
     let path = cfg_path.ok_or(AppError::NotInitialized)?;
@@ -346,7 +361,7 @@ pub fn vault_unlock(app: AppHandle, state: State<'_, AppState>, password: String
                 state
                     .session_epoch
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                v.install_master_key(mk);
+                v.install_master_key(mk)?;
             }
             finish_unlock(&app, &state);
             Ok(())
@@ -421,7 +436,7 @@ pub fn vault_unlock_biometric(app: AppHandle, state: State<'_, AppState>) -> Res
                 state
                     .session_epoch
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                v.install_master_key(mk);
+                v.install_master_key(mk)?;
             }
             // 身份库校验会解密整份 identities.enc。放在保险库锁外面，避免和状态查询、
             // 指纹框抢同一条窗口线程。钥匙不对就立刻锁回去，不把明文留在缓存里。
@@ -534,7 +549,9 @@ pub fn try_grace_unlock_silent(state: &AppState) -> bool {
         state
             .session_epoch
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        v.install_master_key(MasterKey::from_bytes(*mk));
+        if v.install_master_key(MasterKey::from_bytes(*mk)).is_err() {
+            return false;
+        }
     }
     if confirm_installed_key(state).is_err() {
         return false;
@@ -1211,6 +1228,65 @@ pub fn factory_reset(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stale_adoption_epoch_or_security_generation_cannot_replace_existing_workspace() {
+        use crate::commands::{recover_lock, AppState};
+        use std::sync::atomic::Ordering;
+        let root = std::env::temp_dir().join(format!("km-adopt-{}", uuid::Uuid::new_v4()));
+        let old_root = root.join("old");
+        let late_root = root.join("late");
+        let kdf = crate::vault::header::KdfParams::new(
+            crate::vault::kdf::MEM_FLOOR_KIB,
+            crate::vault::kdf::ITERS_FLOOR,
+            1,
+        );
+        let (old, _) =
+            crate::vault::Vault::init(&old_root, "old-fixture-password", kdf.clone()).unwrap();
+        let old_id = old.workspace_id().to_owned();
+        let (late, _) =
+            crate::vault::Vault::init(&late_root, "late-fixture-password", kdf).unwrap();
+        let mut cfg = crate::app_config::AppConfig::default();
+        cfg.workspace_path = Some(old_root.to_string_lossy().into_owned());
+        let state = AppState::new_for_test(cfg);
+        *recover_lock(&state.vault) = Some(old);
+        let epoch = state.session_epoch.load(Ordering::SeqCst);
+        let generation = crate::autolock::security_gate_state().generation;
+        assert!(super::verify_adoption_state(&state, epoch.wrapping_add(1), generation).is_err());
+        assert!(super::verify_adoption_state(&state, epoch, generation.wrapping_add(1)).is_err());
+        // Both errors happen before any AppConfig::save, so this fixture cannot touch user configuration.
+        assert!(super::adopt_unlocked_vault(
+            &state,
+            late.clone(),
+            late_root.to_string_lossy().into_owned(),
+            None,
+            epoch.wrapping_add(1),
+            generation
+        )
+        .is_err());
+        assert!(super::adopt_unlocked_vault(
+            &state,
+            late,
+            late_root.to_string_lossy().into_owned(),
+            None,
+            epoch,
+            generation.wrapping_add(1)
+        )
+        .is_err());
+        assert_eq!(
+            recover_lock(&state.config).workspace_path.as_deref(),
+            Some(old_root.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            recover_lock(&state.vault).as_ref().unwrap().workspace_id(),
+            old_id
+        );
+        assert!(
+            late_root.join("vault.json").is_file(),
+            "late encrypted output remains recoverable"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn new_password_policy_does_not_normalize_or_accept_common_passwords() {
         assert!(super::validate_new_access_password("12345678").is_err());

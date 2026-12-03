@@ -40,7 +40,13 @@ impl Vault {
         &self.root
     }
     pub fn is_unlocked(&self) -> bool {
+        if crate::autolock::security_gate_closed() { return false; }
         self.mk.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+    /// Actual key state for the native resume gate; a busy key slot is treated as
+    /// loaded so the UI cannot acknowledge teardown before it really finished.
+    pub(crate) fn has_loaded_master_key(&self) -> bool {
+        self.mk.try_lock().map(|slot| slot.is_some()).unwrap_or(true)
     }
     pub fn same_session(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.mk, &other.mk)
@@ -69,6 +75,8 @@ impl Vault {
     /// 初始化新工作空间：生成 MK 与恢复密钥，写 vault.json 与子目录骨架。
     /// 返回 (Vault[已解锁], 恢复密钥展示串)。
     pub fn init(root: &Path, password: &str, kdf: KdfParams) -> Result<(Self, String)> {
+        if crate::autolock::security_gate_closed() { return Err(AppError::Locked); }
+        let gate_generation = crate::autolock::security_gate_state().generation;
         if password.is_empty() {
             return Err(AppError::Invalid("访问密码不能为空".into()));
         }
@@ -89,7 +97,7 @@ impl Vault {
         kdf.clamp_to_safe_bounds();
 
         let mk = MasterKey::random();
-        let (recovery_secret, recovery_display) = recovery::generate();
+        let (recovery_secret, mut recovery_display) = recovery::generate();
 
         let password_env = envelope::wrap_with_password(&mk, password, &kdf)?;
         let recovery_env = envelope::wrap_with_recovery(&mk, &recovery_secret)?;
@@ -111,6 +119,11 @@ impl Vault {
             mk: Arc::new(Mutex::new(Some(mk))),
         };
         vault.persist_header()?;
+        if crate::autolock::security_gate_closed() || crate::autolock::security_gate_state().generation != gate_generation {
+            use zeroize::Zeroize;
+            recovery_display.zeroize();
+            return Err(AppError::Locked);
+        }
         Ok((vault, recovery_display))
     }
 
@@ -143,7 +156,7 @@ impl Vault {
             password,
             &self.header.kdf,
         )?;
-        self.install_master_key(mk);
+        self.install_master_key(mk)?;
         Ok(())
     }
 
@@ -151,7 +164,7 @@ impl Vault {
     pub fn unlock_with_recovery(&mut self, recovery_input: &str) -> Result<()> {
         let secret = recovery::parse(recovery_input)?;
         let mk = envelope::unwrap_with_recovery(&self.header.envelopes.recovery, &secret)?;
-        self.install_master_key(mk);
+        self.install_master_key(mk)?;
         Ok(())
     }
 
@@ -205,7 +218,7 @@ impl Vault {
             self.header.envelopes.password = old_env;
             return Err(e);
         }
-        self.install_master_key(mk);
+        self.install_master_key(mk)?;
         Ok(Some(target))
     }
 
@@ -217,10 +230,12 @@ impl Vault {
     }
 
     /// 装上主密钥，不读业务数据。调用方应先放开保险库锁，再自行校验。
-    pub fn install_master_key(&mut self, mk: MasterKey) {
+    pub fn install_master_key(&mut self, mk: MasterKey) -> Result<()> {
+        if crate::autolock::security_gate_closed() { return Err(AppError::Locked); }
         self.lock();
         // Do not reactivate a slot held by stale jobs from an earlier session.
         self.mk = Arc::new(Mutex::new(Some(mk)));
+        Ok(())
     }
 
     /// 用已恢复的主密钥解锁，并确认能解开身份库。
@@ -228,7 +243,7 @@ impl Vault {
     /// 会解密 `identities.enc`。不要在还握着进程级保险库锁时调用，否则窗口线程上的
     /// 状态查询会一直等到整份冷文件解密完。同步线程手里的是一份副本，可以走这里。
     pub fn unlock_with_master_key(&mut self, mk: MasterKey) -> Result<()> {
-        self.install_master_key(mk);
+        self.install_master_key(mk)?;
         crate::store::invalidate_plaintext_cache();
         if self.master_key_opens_data().is_err() {
             self.lock();
@@ -261,7 +276,9 @@ impl Vault {
     }
 
     fn with_key<T>(&self, f: impl FnOnce(&MasterKey) -> T) -> Result<T> {
+        if crate::autolock::security_gate_closed() { return Err(AppError::Locked); }
         let guard = self.mk.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::autolock::security_gate_closed() { return Err(AppError::Locked); }
         Ok(f(guard.as_ref().ok_or(AppError::Locked)?))
     }
 
@@ -291,7 +308,7 @@ impl Vault {
             return Err(e);
         }
         // 保持解锁态一致。
-        self.install_master_key(mk);
+        self.install_master_key(mk)?;
         Ok(())
     }
 
@@ -313,7 +330,7 @@ impl Vault {
             self.header = old_header;
             return Err(e);
         }
-        self.install_master_key(mk);
+        self.install_master_key(mk)?;
         Ok(())
     }
 
@@ -935,7 +952,7 @@ mod tests {
         let (v, _) = Vault::init(&root, "pw", fast_kdf()).unwrap();
         let mk = MasterKey::from_bytes(v.master_key_bytes().unwrap());
         let mut locked = Vault::load(&root).unwrap();
-        locked.install_master_key(mk);
+        locked.install_master_key(mk).unwrap();
         assert!(locked.is_unlocked());
         assert!(locked.master_key_opens_data().is_ok());
         std::fs::write(root.join("data").join("identities.enc"), b"not-a-vault").unwrap();

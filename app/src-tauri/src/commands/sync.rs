@@ -633,9 +633,17 @@ pub fn restore_from_cloud(
     recovery_key: String,
     sync_config: S3Config,
     include_repos: Option<bool>,
+    risk_acknowledgement: Option<String>,
 ) -> Result<SyncResult> {
+    crate::commands::ensure_writes_allowed(&state)?;
+    crate::identity::ensure_persistent_config_base()?;
+    if let Some(problem) = recover_lock(&state.config).load_error.clone() {
+        return Err(AppError::Invalid(problem));
+    }
+    let expected_epoch = state.session_epoch.load(std::sync::atomic::Ordering::SeqCst);
+    let security_generation = crate::autolock::security_gate_state().generation;
     validate_s3_config(&sync_config)?;
-    crate::workspace_path::reject_if_invalid(&path)?;
+    crate::workspace_path::authorize_new(&path, risk_acknowledgement.as_deref())?;
     crate::commands::vault::validate_new_access_password(&password)?;
     if recovery_key.trim().is_empty() {
         return Err(AppError::Invalid("请输入恢复密钥".into()));
@@ -653,7 +661,7 @@ pub fn restore_from_cloud(
         &client,
         include_repos.unwrap_or(false),
     )?;
-    crate::commands::vault::adopt_unlocked_vault(&state, vault, path, Some(sync_config))?;
+    crate::commands::vault::adopt_unlocked_vault(&state, vault, path, Some(sync_config), expected_epoch, security_generation)?;
     if let Ok(guard) = state.vault.lock() {
         if let Some(v) = guard.as_ref() {
             let _ = crate::commands::write::reconcile_ssh_hosts(v);

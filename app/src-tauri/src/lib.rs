@@ -4,6 +4,7 @@ pub mod agent;
 pub mod app_config;
 pub mod onboarding;
 pub mod autolock;
+pub mod config_migration;
 pub mod identity;
 pub mod autostart;
 pub mod biometric;
@@ -203,6 +204,17 @@ pub fn run() {
             commands::repo::list_git_orgs,
             commands::repo::upload_git_public_key,
             commands::gh_cli::gh_cli_status,
+            autolock::security_gate_state,
+            autolock::security_resume_ready,
+            commands::gh_cli::gh_cli_login_state,
+            config_migration::configuration_migration_inventory,
+            config_migration::configuration_migration_preview,
+            config_migration::configuration_migration_apply,
+            config_migration::configuration_migration_resume,
+            config_migration::configuration_migration_rollback,
+            config_migration::configuration_relocate_workspace,
+            config_migration::configuration_copy_workspace,
+            config_migration::configuration_restore_backup,
             commands::gh_cli::gh_cli_login,
             commands::gh_cli::gh_cli_cancel,
             commands::sync::export_vault_backup,
@@ -255,6 +267,8 @@ pub fn run() {
             commands::totp::totp_parse_import,
             commands::totp::totp_import_from_image,
             commands::totp::totp_scan_screen,
+            commands::totp::totp_cancel_screen_scan,
+            commands::totp::screen_recording_permission,
             commands::qr::render_qr_png,
             commands::qr::decode_qr_from_image,
             commands::qr::qr_history_list,
@@ -263,6 +277,8 @@ pub fn run() {
             commands::qr::qr_history_clear,
             commands::qr::qr_history_import_legacy,
             camera_perm::request_camera_permission,
+            camera_perm::cancel_camera_permission,
+            camera_perm::get_camera_permission,
             camera_perm::open_app_permission_settings,
             commands::totp::totp_reveal_secret,
             commands::totp::totp_export_qr,
@@ -365,6 +381,7 @@ pub fn run() {
 
             // 桌面端在 `run()` 开头已经迁移过，这里只负责注册状态。
             app.manage(AppState::new());
+            crate::autolock::start(app.handle().clone());
             // 窗口已在，立刻按配置套防护，避免先能截再变黑。
             crate::screen_protect::apply_from_app(app.handle());
             #[cfg(target_os = "ios")]
@@ -384,7 +401,6 @@ pub fn run() {
             }
             crate::update::scheduler::start(app.handle().clone());
             crate::sync::scheduler::start(app.handle().clone());
-            crate::autolock::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -398,10 +414,18 @@ pub fn run() {
                 if window.label() != "main" {
                     return;
                 }
+                // Tauri creates configured windows before invoking setup. An
+                // early focus event has no vault state yet; setup/Ready will
+                // install and refresh protection once AppState is registered.
+                let Some(state) = window.try_state::<AppState>() else {
+                    return;
+                };
+                if matches!(event, tauri::WindowEvent::Focused(true)) {
+                    crate::autolock::refresh_window_protection(window.app_handle());
+                }
                 let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                     return;
                 };
-                let state = window.state::<AppState>();
                 if state.allow_exit.load(Ordering::SeqCst) {
                     return;
                 }
@@ -410,8 +434,7 @@ pub fn run() {
                     Some("quit") => {}
                     Some("tray") => {
                         api.prevent_close();
-                        crate::commands::vault::lock_in_memory(&state);
-                        let _ = window.hide();
+                        crate::commands::window::hide_to_tray(window.app_handle());
                     }
                     _ => {
                         api.prevent_close();
@@ -427,13 +450,23 @@ pub fn run() {
                 tauri::RunEvent::Ready => {
                     // WebView / 子 HWND 就绪后再套一次，补上冷启动漏网的合成层。
                     crate::screen_protect::apply_from_app(app);
+                    crate::autolock::refresh_window_protection(app);
                     #[cfg(target_os = "ios")]
                     crate::mobile::ios_layout::install();
                 }
                 tauri::RunEvent::Exit => {
+                    crate::commands::gh_cli::shutdown_login();
                     crate::clipboard::clear_on_teardown();
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     crate::single_instance::release_lock();
+                }
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { has_visible_windows, .. } => {
+                    crate::autolock::refresh_window_protection(app);
+                    if !has_visible_windows {
+                        // Restoring a window does not invoke grace unlock or synchronization.
+                        crate::commands::window::show_main(app);
+                    }
                 }
                 _ => {}
             }

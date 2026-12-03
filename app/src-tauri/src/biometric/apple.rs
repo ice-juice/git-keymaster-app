@@ -4,7 +4,14 @@ use super::BiometricAvailability;
 use crate::error::{AppError, Result};
 use objc2_local_authentication::{LABiometryType, LAContext, LAPolicy};
 use std::ffi::c_void;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use zeroize::{Zeroize, Zeroizing};
+
+static ACL_VERIFIED: AtomicBool = AtomicBool::new(false);
+static LAST_FAILURE: Mutex<Option<&'static str>> = Mutex::new(None);
 
 type Ref = *const c_void;
 type MutableRef = *mut c_void;
@@ -147,9 +154,20 @@ fn query(service: &str, key_ref: &str, protected: bool) -> Result<Owned> {
 }
 
 fn status_error(status: i32) -> AppError {
+    *LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(match status {
+        -128 => "cancelled",
+        -25300 => "itemMissing",
+        -25293 => "authenticationOrAcl",
+        -25308 => "interactionUnavailable",
+        -34018 => "entitlement",
+        _ => "keychainError",
+    });
     match status {
         -128 => AppError::BiometricCancelled,
-        -25300 | -25293 => AppError::BiometricStale,
+        -25300 => AppError::BiometricStale,
+        -25293 => AppError::Other("系统身份认证或钥匙串 ACL 未通过。请用访问密码或恢复密钥解锁，核对应用签名与指纹登记后重新启用。".into()),
+        -25308 => AppError::Other("系统钥匙串当前不允许交互。请解锁 macOS 会话后重试，或使用访问密码/恢复密钥。".into()),
+        -34018 => AppError::Other("当前应用签名或 entitlement 不满足受保护钥匙串要求。请安装经过验证的签名包；可以使用访问密码或恢复密钥，不会降低存储保护。".into()),
         _ => AppError::Other(format!("系统钥匙串拒绝生物识别密钥操作（{status}）。请确认应用签名、设备密码与钥匙串权限；不会降级为文件存储。")),
     }
 }
@@ -204,10 +222,8 @@ pub fn enroll(key_ref: &str, _challenge: &[u8]) -> Result<Vec<u8>> {
         attrs.set(kSecAttrAccessControl, access.0);
         attrs.set(kSecValueData, data.0);
     }
-    let removed = unsafe { SecItemDelete(query(SERVICE, key_ref, true)?.0) };
-    if removed != 0 && removed != -25300 {
-        return Err(status_error(removed));
-    }
+    // A unique reference is supplied by prepare_enrollment. Never delete an existing
+    // protected item before a new ACL round-trip and envelope commit have succeeded.
     let status = unsafe { SecItemAdd(attrs.0, std::ptr::null_mut()) };
     if status != 0 {
         return Err(status_error(status));
@@ -241,6 +257,8 @@ fn read_protected(key_ref: &str, prompt: &str) -> Result<Vec<u8>> {
     {
         return Err(AppError::BiometricStale);
     }
+    ACL_VERIFIED.store(true, Ordering::Release);
+    *LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     Ok(unsafe { std::slice::from_raw_parts(CFDataGetBytePtr(result.0), 32) }.to_vec())
 }
 
@@ -284,4 +302,151 @@ pub fn remove(key_ref: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn clear_cache() {} // No application-level Apple KEK cache exists.
+pub(crate) fn clear_cache() {
+    ACL_VERIFIED.store(false, Ordering::Release);
+} // No application-level Apple KEK cache exists.
+
+pub fn protection_status(
+    binding_present: bool,
+    policy_available: bool,
+) -> super::BiometricProtectionStatus {
+    #[cfg(target_os = "macos")]
+    let identity = signing::identity();
+    #[cfg(target_os = "ios")]
+    let identity = (None, None, "systemManaged".to_string(), Vec::new());
+    super::BiometricProtectionStatus {
+        storage: "deviceOnlyKeychainBiometryCurrentSet".into(),
+        policy_available,
+        acl_verified_this_session: ACL_VERIFIED.load(Ordering::Acquire),
+        binding_present,
+        signing_identifier: identity.0,
+        signing_team: identity.1,
+        signing_kind: identity.2,
+        keychain_access_groups: identity.3,
+        last_failure: LAST_FAILURE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(str::to_string),
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod signing {
+    use super::{Owned, Ref, UTF8};
+    use std::sync::OnceLock;
+    type Identity = (Option<String>, Option<String>, String, Vec<String>);
+    static IDENTITY: OnceLock<Identity> = OnceLock::new();
+
+    #[link(name = "Security", kind = "framework")]
+    extern "C" {
+        fn SecTaskCreateFromSelf(allocator: Ref) -> Ref;
+        fn SecTaskCopyValueForEntitlement(task: Ref, entitlement: Ref, error: *mut Ref) -> Ref;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFGetTypeID(value: Ref) -> usize;
+        fn CFArrayGetTypeID() -> usize;
+        fn CFArrayGetCount(value: Ref) -> isize;
+        fn CFArrayGetValueAtIndex(value: Ref, index: isize) -> Ref;
+        fn CFStringGetTypeID() -> usize;
+        fn CFStringGetCString(
+            value: Ref,
+            buffer: *mut std::ffi::c_char,
+            size: isize,
+            encoding: u32,
+        ) -> u8;
+    }
+
+    pub fn identity() -> Identity {
+        IDENTITY
+            .get_or_init(|| {
+                let mut result: Identity = (None, None, "unknown".into(), Vec::new());
+                if let Ok(executable) = std::env::current_exe() {
+                    let bundle = executable
+                        .parent()
+                        .and_then(std::path::Path::parent)
+                        .and_then(std::path::Path::parent)
+                        .filter(|path| path.extension().is_some_and(|ext| ext == "app"));
+                    let signature_target = bundle.unwrap_or(&executable);
+                    if let Ok((out, err, code)) = crate::sys::run_timeout(
+                        "/usr/bin/codesign",
+                        &[
+                            "--display",
+                            "--verbose=4",
+                            &signature_target.to_string_lossy(),
+                        ],
+                        std::time::Duration::from_secs(3),
+                    ) {
+                        if code == 0 {
+                            result.2 = "signed".into();
+                            for line in out.lines().chain(err.lines()) {
+                                if let Some(value) = line.strip_prefix("Identifier=") {
+                                    result.0 = Some(value.chars().take(256).collect());
+                                }
+                                if let Some(value) = line.strip_prefix("TeamIdentifier=") {
+                                    if value != "not set" {
+                                        result.1 = Some(value.chars().take(128).collect());
+                                    }
+                                }
+                                if line == "Signature=adhoc" {
+                                    result.2 = "adhoc".into();
+                                }
+                            }
+                            let valid = crate::sys::run_timeout(
+                                "/usr/bin/codesign",
+                                &["--verify", "--strict", &signature_target.to_string_lossy()],
+                                std::time::Duration::from_secs(5),
+                            )
+                            .map(|(_, _, code)| code == 0)
+                            .unwrap_or(false);
+                            if !valid {
+                                result.2 = "invalidOrUnverified".into();
+                            } else if bundle.is_none() {
+                                result.2 = "unbundled".into();
+                            }
+                        } else {
+                            result.2 = "unverified".into();
+                        }
+                    }
+                }
+                unsafe {
+                    let task = Owned(SecTaskCreateFromSelf(std::ptr::null()));
+                    if !task.0.is_null() {
+                        if let Ok(name) = Owned::string("keychain-access-groups") {
+                            let mut error = std::ptr::null();
+                            let groups =
+                                Owned(SecTaskCopyValueForEntitlement(task.0, name.0, &mut error));
+                            let _error = Owned(error);
+                            if !groups.0.is_null() && CFGetTypeID(groups.0) == CFArrayGetTypeID() {
+                                for index in 0..CFArrayGetCount(groups.0).min(32) {
+                                    let value = CFArrayGetValueAtIndex(groups.0, index);
+                                    if value.is_null() || CFGetTypeID(value) != CFStringGetTypeID()
+                                    {
+                                        continue;
+                                    }
+                                    let mut buffer = [0u8; 512];
+                                    if CFStringGetCString(
+                                        value,
+                                        buffer.as_mut_ptr().cast(),
+                                        buffer.len() as isize,
+                                        UTF8,
+                                    ) != 0
+                                    {
+                                        let len = buffer
+                                            .iter()
+                                            .position(|c| *c == 0)
+                                            .unwrap_or(buffer.len());
+                                        result.3.push(
+                                            String::from_utf8_lossy(&buffer[..len]).into_owned(),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                result
+            })
+            .clone()
+    }
+}

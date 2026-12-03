@@ -1,0 +1,16 @@
+[package]
+name = "git-keymaster-workspace-path-native-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+sha2 = "=0.10.9"
+uuid = { version = "=1.26.0", features = ["v4"] }
+
+[dev-dependencies]
+libc = "=0.2.191"
+
+[lib]
+path = "src/lib.rs"

@@ -217,7 +217,7 @@ fn item_lock_on_sleep(enabled: bool) -> SecurityFinding {
             limitation: None,
         }
     } else {
-        let screen_lock_detectable = crate::autolock::workstation_locked().is_some();
+        let screen_lock_detectable = crate::autolock::screen_lock_detection_available();
         SecurityFinding {
             id: "app.lock-on-sleep".into(),
             category: SecurityCategory::App,
@@ -234,7 +234,9 @@ fn item_lock_on_sleep(enabled: bool) -> SecurityFinding {
             },
             advice: "保持开启即可。".into(),
             settings_anchor: Some("lock-on-sleep".into()),
-            limitation: if screen_lock_detectable {
+            limitation: if cfg!(target_os = "macos") && screen_lock_detectable {
+                Some("通过 macOS 会话与休眠事件触发锁定；唤醒先遮蔽，再显示锁定界面。系统事件异常时可能延迟，建议同时启用空闲自动锁定。".into())
+            } else if screen_lock_detectable {
                 None
             } else {
                 Some(LIMITATION_SCREEN_LOCK.into())
@@ -286,6 +288,9 @@ fn item_screenshot(cfg: &AppConfig) -> SecurityFinding {
     let cap = capability();
     let limitation = match cap {
         ScreenCaptureCapability::Exclude => None,
+        ScreenCaptureCapability::BestEffort => {
+            crate::screen_protect::limitation(cap).map(str::to_string)
+        }
         ScreenCaptureCapability::Overlay => Some(LIMITATION_SCREENSHOT_IOS.into()),
         ScreenCaptureCapability::Unsupported => Some(LIMITATION_SCREENSHOT_LINUX.into()),
     };
@@ -296,7 +301,8 @@ fn item_screenshot(cfg: &AppConfig) -> SecurityFinding {
             category: SecurityCategory::App,
             severity: SecuritySeverity::Info,
             title: "已允许截取本应用画面".into(),
-            detail: "设置里打开了「允许截屏」，系统截图、录屏或部分投屏可以拍到验证码和密钥。".into(),
+            detail: "设置里打开了「允许截屏」，系统截图、录屏或部分投屏可以拍到验证码和密钥。"
+                .into(),
             advice: "不需要备份界面时请关掉，降低旁边的人或软件把机密截走的机会。".into(),
             settings_anchor: Some("allow-screenshots".into()),
             limitation,
@@ -304,6 +310,20 @@ fn item_screenshot(cfg: &AppConfig) -> SecurityFinding {
     }
 
     match cap {
+        ScreenCaptureCapability::BestEffort => SecurityFinding {
+            id: "app.screenshot".into(),
+            category: SecurityCategory::App,
+            severity: SecuritySeverity::Info,
+            title: "截图保护仅能尽力而为".into(),
+            detail: crate::screen_protect::limitation(cap)
+                .unwrap_or_default()
+                .into(),
+            advice:
+                "显示密码、密钥或验证码前，请停止录屏和屏幕分享。窗口分享标志不保证内容无法被捕获。"
+                    .into(),
+            settings_anchor: Some("allow-screenshots".into()),
+            limitation,
+        },
         ScreenCaptureCapability::Exclude => SecurityFinding {
             id: "app.screenshot".into(),
             category: SecurityCategory::App,
@@ -330,7 +350,9 @@ fn item_screenshot(cfg: &AppConfig) -> SecurityFinding {
             severity: SecuritySeverity::Info,
             title: "当前系统无法拦截截屏".into(),
             detail: LIMITATION_SCREENSHOT_LINUX.into(),
-            advice: "请避免在有人围观或投屏时打开验证码页。此开关会记住偏好，但不能在本机涂黑窗口。".into(),
+            advice:
+                "请避免在有人围观或投屏时打开验证码页。此开关会记住偏好，但不能在本机涂黑窗口。"
+                    .into(),
             settings_anchor: Some("allow-screenshots".into()),
             limitation,
         },
@@ -426,7 +448,10 @@ mod tests {
 
     #[test]
     fn level_info_without_warn_is_caution() {
-        let items = vec![finding(SecuritySeverity::Ok), finding(SecuritySeverity::Info)];
+        let items = vec![
+            finding(SecuritySeverity::Ok),
+            finding(SecuritySeverity::Info),
+        ];
         assert_eq!(level_from_items(&items), SecurityLevel::Caution);
     }
 
@@ -563,7 +588,10 @@ mod tests {
 
     #[test]
     fn protected_app_findings_are_ok_except_platform_exclude() {
-        let cfg = AppConfig { allow_screenshots: false, ..AppConfig::default() };
+        let cfg = AppConfig {
+            allow_screenshots: false,
+            ..AppConfig::default()
+        };
         let list = build_checklist(&cfg);
         for id in [
             "app.clipboard-clear",
@@ -598,7 +626,8 @@ mod tests {
             .unwrap();
         assert_eq!(shot.settings_anchor.as_deref(), Some("allow-screenshots"));
         match crate::screen_protect::capability() {
-            crate::screen_protect::ScreenCaptureCapability::Unsupported => {
+            crate::screen_protect::ScreenCaptureCapability::Unsupported
+            | crate::screen_protect::ScreenCaptureCapability::BestEffort => {
                 assert_eq!(shot.severity, SecuritySeverity::Info);
             }
             _ => assert_eq!(shot.severity, SecuritySeverity::Ok),

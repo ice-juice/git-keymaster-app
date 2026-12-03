@@ -9,7 +9,7 @@ use crate::store;
 use crate::totp;
 use crate::util;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,7 +124,10 @@ pub fn totp_add(app: AppHandle, state: State<AppState>, args: TotpUpsertArgs) ->
         let mut data = store::load_totp(v)?;
         let mut secrets = store::load_secrets(v)?;
         let now = now();
-        let icon = args.icon.clone().or_else(|| icons::suggest_builtin(&args.issuer));
+        let icon = args
+            .icon
+            .clone()
+            .or_else(|| icons::suggest_builtin(&args.issuer));
         let entry = TotpEntry {
             id: uuid::Uuid::new_v4().to_string(),
             issuer: args.issuer.trim().to_string(),
@@ -157,9 +160,16 @@ pub fn totp_add(app: AppHandle, state: State<AppState>, args: TotpUpsertArgs) ->
 }
 
 #[tauri::command]
-pub fn totp_update(app: AppHandle, state: State<AppState>, args: TotpUpsertArgs) -> Result<TotpEntry> {
+pub fn totp_update(
+    app: AppHandle,
+    state: State<AppState>,
+    args: TotpUpsertArgs,
+) -> Result<TotpEntry> {
     ensure_writes_allowed(&state)?;
-    let id = args.id.clone().ok_or_else(|| AppError::Invalid("缺少 id".into()))?;
+    let id = args
+        .id
+        .clone()
+        .ok_or_else(|| AppError::Invalid("缺少 id".into()))?;
     let vault = recover_lock(&state.vault);
     let v = vault.as_ref().ok_or(AppError::Locked)?;
     if !v.is_unlocked() {
@@ -194,10 +204,19 @@ pub fn totp_update(app: AppHandle, state: State<AppState>, args: TotpUpsertArgs)
             entry.sort_order = s;
         }
         entry.updated_at = now();
-        if let Some(secret) = args.secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            secrets.totp_seeds.insert(id.clone(), totp::normalize_secret(secret)?);
+        if let Some(secret) = args
+            .secret
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            secrets
+                .totp_seeds
+                .insert(id.clone(), totp::normalize_secret(secret)?);
         } else if !secrets.totp_seeds.contains_key(&id) {
-            return Err(AppError::Invalid("这条记录没有种子，请重新填入 TOTP 密钥".into()));
+            return Err(AppError::Invalid(
+                "这条记录没有种子，请重新填入 TOTP 密钥".into(),
+            ));
         }
         let mut out = entry.clone();
         out.has_seed = secrets.totp_seeds.contains_key(&id);
@@ -269,7 +288,11 @@ pub fn totp_save_groups(
 }
 
 #[tauri::command]
-pub fn totp_generate_code(state: State<AppState>, id: String, password: Option<String>) -> Result<TotpCode> {
+pub fn totp_generate_code(
+    state: State<AppState>,
+    id: String,
+    password: Option<String>,
+) -> Result<TotpCode> {
     ensure_reveal_authorized(&state, password.as_deref())?;
     let vault = recover_lock(&state.vault);
     let v = vault.as_ref().ok_or(AppError::Locked)?;
@@ -305,20 +328,74 @@ pub fn totp_parse_import(text: String) -> Result<TotpImportResult> {
     Ok(import_result_from_text(&text)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn totp_import_from_image(path: String) -> Result<TotpImportResult> {
-    let bytes = std::fs::read(&path)?;
+    use std::io::Read;
+    let file = std::fs::File::open(&path)?;
+    if file.metadata()?.len() > qrscan::MAX_QR_IMAGE_BYTES {
+        return Err(AppError::Invalid(
+            "二维码图片超过 64 MiB，请先裁剪图片。".into(),
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(qrscan::MAX_QR_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
     let texts = qrscan::decode_image_bytes(&bytes)?;
     import_result_from_texts(&texts)
 }
 
 #[tauri::command]
-pub fn totp_scan_screen() -> Result<Vec<qrscan::ScreenHit>> {
-    qrscan::scan_screen()
+pub async fn totp_scan_screen(
+    app: AppHandle,
+    attempt_id: String,
+) -> Result<qrscan::ScreenScanReport> {
+    let epoch = {
+        let state = app.state::<AppState>();
+        let vault = recover_lock(&state.vault);
+        if !vault.as_ref().is_some_and(|v| v.is_unlocked()) {
+            return Err(AppError::Locked);
+        }
+        state
+            .session_epoch
+            .load(std::sync::atomic::Ordering::SeqCst)
+    };
+    let lease = qrscan::begin_scan(attempt_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut report = qrscan::scan_screen(&lease)?;
+        let state = app.state::<AppState>();
+        let unchanged = state
+            .session_epoch
+            .load(std::sync::atomic::Ordering::SeqCst)
+            == epoch;
+        let unlocked = recover_lock(&state.vault)
+            .as_ref()
+            .is_some_and(|v| v.is_unlocked());
+        if !unchanged || !unlocked || lease.cancellation.cancelled() {
+            report.discard();
+        }
+        Ok(report)
+    })
+    .await
+    .map_err(|_| AppError::Other("屏幕扫描任务中断，请重试或改用图片导入。".into()))?
+}
+
+#[tauri::command]
+pub fn totp_cancel_screen_scan(attempt_id: String) -> bool {
+    qrscan::cancel_scan(&attempt_id)
+}
+
+#[tauri::command]
+pub fn screen_recording_permission() -> crate::camera_perm::PermissionStatus {
+    qrscan::screen_permission()
 }
 
 #[tauri::command(async)]
-pub fn totp_reveal_secret(app: AppHandle, state: State<'_, AppState>, id: String, password: String) -> Result<TotpSecretReveal> {
+pub fn totp_reveal_secret(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    password: String,
+) -> Result<TotpSecretReveal> {
     crate::biometric::bind_window(&app);
     let allow_bio = {
         let cfg = recover_lock(&state.config);
@@ -364,7 +441,12 @@ pub fn totp_reveal_secret(app: AppHandle, state: State<'_, AppState>, id: String
 }
 
 #[tauri::command(async)]
-pub fn totp_export_qr(app: AppHandle, state: State<'_, AppState>, id: String, password: String) -> Result<String> {
+pub fn totp_export_qr(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    password: String,
+) -> Result<String> {
     Ok(totp_reveal_secret(app, state, id, password)?.qr_png_base64)
 }
 

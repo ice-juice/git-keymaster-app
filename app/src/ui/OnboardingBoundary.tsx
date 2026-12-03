@@ -193,6 +193,11 @@ export function OnboardingBoundary({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(ONBOARDING_OPEN_EVENT, open);
   }, []);
   const active = !!view && needsOnboarding(view);
+  useEffect(() => {
+    const reload = () => { setLoading(true); setError(""); void load(); };
+    window.addEventListener("configuration-recovered", reload);
+    return () => window.removeEventListener("configuration-recovered", reload);
+  }, [load]);
   useEffect(() => (active ? startActivityHeartbeat() : undefined), [active]);
   useEffect(() => {
     let cancelled = false;
@@ -273,6 +278,11 @@ export function OnboardingBoundary({ children }: { children: ReactNode }) {
                   }}
                 >
                   {t("onboarding.retry")}
+                </button>
+              )}
+              {!loading && view?.configError && resolvePlatform() === "desktop" && (
+                <button className="btn" type="button" onClick={() => window.dispatchEvent(new Event("open-configuration-recovery"))}>
+                  {t("settings.configurationRecovery")}
                 </button>
               )}
             </div>

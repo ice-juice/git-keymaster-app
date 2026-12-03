@@ -7,8 +7,17 @@ use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub fn show_main(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_none() {
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || show_main(&app_main));
+        return;
+    }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(win) = app.get_webview_window("main") {
+        if !crate::autolock::prepare_window_show(app) {
+            return;
+        }
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
@@ -28,6 +37,7 @@ pub fn hide_main(app: &AppHandle) {
 pub fn hide_to_tray(app: &AppHandle) {
     let state = app.state::<AppState>();
     lock_in_memory(&state);
+    let _ = app.emit("vault-session-invalidated", "tray");
     hide_main(app);
 }
 

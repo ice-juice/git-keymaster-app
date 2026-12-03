@@ -25,10 +25,14 @@ impl PlatformOps for Windows {
                 std::io::Error::last_os_error()
             ))
         };
-        let filename: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        if filename[..filename.len() - 1].contains(&0) {
+        if path.as_os_str().encode_wide().any(|unit| unit == 0) {
             return Err(AppError::Invalid("文件路径包含NUL".into()));
         }
+        // Rust file I/O already accepts long paths, but SetFileSecurityW needs
+        // an absolute extended-length path. Canonicalize the created file;
+        // never silently skip its owner-only DACL when MAX_PATH is exceeded.
+        let absolute = std::fs::canonicalize(path)?;
+        let filename: Vec<u16> = absolute.as_os_str().encode_wide().chain(Some(0)).collect();
         // All pointers below live through their calls; token storage is usize-aligned.
         unsafe {
             let mut token = std::ptr::null_mut();
@@ -107,6 +111,15 @@ mod tests {
 
     #[test]
     fn secure_file_replaces_explicit_everyone_ace_with_one_protected_allow() {
+        assert_private_file(false);
+    }
+
+    #[test]
+    fn long_restore_paths_keep_the_same_owner_only_protected_dacl() {
+        assert_private_file(true);
+    }
+
+    fn assert_private_file(long_path: bool) {
         use windows_sys::Win32::Foundation::LocalFree;
         use windows_sys::Win32::Security::Authorization::{
             ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
@@ -118,9 +131,20 @@ mod tests {
         };
         let dir = std::env::temp_dir().join(format!("gkm-acl-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let file = dir.join("synthetic-key");
+        let mut parent = dir.clone();
+        if long_path {
+            for _ in 0..4 {
+                parent = parent.join("restoration-stage-".repeat(4));
+            }
+            std::fs::create_dir_all(&parent).unwrap();
+        }
+        let file = parent.join("synthetic-key");
+        if long_path {
+            assert!(file.as_os_str().encode_wide().count() > 260);
+        }
         std::fs::write(&file, b"synthetic test material, not a key").unwrap();
-        let filename: Vec<u16> = file.as_os_str().encode_wide().chain(Some(0)).collect();
+        let canonical = std::fs::canonicalize(&file).unwrap();
+        let filename: Vec<u16> = canonical.as_os_str().encode_wide().chain(Some(0)).collect();
         let sddl: Vec<u16> = "D:P(A;;FA;;;WD)(A;;FR;;;BU)"
             .encode_utf16()
             .chain(Some(0))

@@ -40,6 +40,7 @@ export function UpdateToast() {
   }, []);
 
   async function install() {
+    if (notice?.systemCompatibility?.compatible === false) return;
     setInstalling(true);
     setErr("");
     try {
@@ -99,6 +100,7 @@ export function UpdateToast() {
               : t("update.toastManual")}
           </div>
           {err && !notesOpen && <div className="err-text">{err}</div>}
+          {notice.systemCompatibility?.message && <div className="err-text">{notice.systemCompatibility.message}</div>}
           <div className="row" style={{ flexWrap: "wrap", marginTop: 10 }}>
             <button type="button" className="btn primary sm" onClick={() => setNotesOpen(true)}>
               {t("update.openUpdate")}
@@ -112,15 +114,15 @@ export function UpdateToast() {
           notes={notice.notes ?? ""}
           onClose={() => setNotesOpen(false)}
           actions={{
-            canAuto: !!(notice.selfUpdateSupported || notice.sideloadUpdateSupported),
+            canAuto: notice.systemCompatibility?.compatible !== false && !!(notice.selfUpdateSupported || notice.sideloadUpdateSupported),
             manualUrl: notice.downloadUrl,
             installing,
             busy,
             error: err || undefined,
             note:
-              notice.selfUpdateSupported || notice.sideloadUpdateSupported
+              notice.systemCompatibility?.message || (notice.selfUpdateSupported || notice.sideloadUpdateSupported
                 ? undefined
-                : t("update.manualOnly"),
+                : t("update.manualOnly")),
             onAuto: () => void install(),
             onManual: () => {
               if (notice.downloadUrl) void api.openUrl(notice.downloadUrl);

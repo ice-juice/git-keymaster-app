@@ -5,14 +5,178 @@
 //!
 //! 判定来源：
 //! - 空闲：前端把用户操作节流上报到 `last_activity`，这里比时长。
-//! - 休眠：挂起期间挂钟会前跳而定时器不走，所以「挂钟跨度远大于本次 tick」即视为睡过。
-//! - 锁屏：Windows 上锁屏后拿不到输入桌面句柄，据此判定；其余平台暂不支持（见
-//!   `security::item_lock_on_sleep` 里如实标注的能力边界）。
+//! - macOS：系统会话/休眠通知与会话查询触发原生遮罩、会话撤销和锁定，UI 就绪后才移罩。
+//! - 休眠兜底：挂钟跨度远大于本次 tick 时锁定；不以此承担 macOS 短休眠检测。
+//! - Windows 锁屏：通过输入桌面查询判断；其他平台限制见安全自查。
 
 use crate::commands::{recover_lock, AppState};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter, Manager};
+
+#[cfg(target_os = "macos")]
+mod macos;
+
+static SECURITY_STATE: Mutex<SecurityGateState> = Mutex::new(SecurityGateState {
+    generation: 0,
+    covered: false,
+    locking: false,
+});
+static SECURITY_CLOSED: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityGateState {
+    pub generation: u64,
+    pub covered: bool,
+    pub locking: bool,
+}
+
+#[tauri::command]
+pub fn security_gate_state() -> SecurityGateState {
+    *SECURITY_STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Sensitive operations also check this while a busy vault mutex delays teardown.
+pub fn security_gate_closed() -> bool {
+    SECURITY_CLOSED.load(Ordering::SeqCst)
+}
+
+/// Called before any window-show path; an unavailable native cover fails closed.
+pub fn prepare_window_show(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        if objc2::MainThreadMarker::new().is_none() {
+            return false;
+        }
+        refresh_window_protection(app);
+        if security_gate_closed() {
+            return macos::add_cover(app);
+        }
+    }
+    let _ = app;
+    true
+}
+
+/// Re-establish the native cover after Ready/focus/restore or WKWebView changes.
+pub fn refresh_window_protection(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        if objc2::MainThreadMarker::new().is_none() {
+            let app_main = app.clone();
+            let _ = app.run_on_main_thread(move || refresh_window_protection(&app_main));
+            return;
+        }
+        if security_gate_closed() {
+            let _ = macos::add_cover(app);
+        } else if !macos::resume_allowed() {
+            system_security_lock(app, LockReason::ScreenLock);
+        }
+    }
+    let _ = app;
+}
+
+pub fn gate_ack_allowed(generation: u64, current: SecurityGateState, vault_locked: bool) -> bool {
+    current.covered && !current.locking && current.generation == generation && vault_locked
+}
+
+/// The UI calls this only after its refreshed locked view has rendered.
+#[tauri::command]
+pub async fn security_resume_ready(app: AppHandle, generation: u64) -> crate::error::Result<bool> {
+    if !gate_ack_allowed(generation, security_gate_state(), true) {
+        return Ok(false);
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let app_main = app.clone();
+    app.run_on_main_thread(move || {
+        let state = app_main.state::<AppState>();
+        let Ok(vault) = state.vault.try_lock() else {
+            let _ = tx.send(false);
+            return;
+        };
+        let vault_locked = !vault.as_ref().is_some_and(|v| v.has_loaded_master_key());
+        let mut gate = SECURITY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if !gate_ack_allowed(generation, *gate, vault_locked) {
+            let _ = tx.send(false);
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if !macos::resume_allowed() {
+            let _ = tx.send(false);
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if !macos::remove_cover(&app_main) {
+            let _ = tx.send(false);
+            return;
+        }
+        gate.covered = false;
+        SECURITY_CLOSED.store(false, Ordering::SeqCst);
+        let snapshot = *gate;
+        drop(gate);
+        drop(vault);
+        let _ = app_main.emit("vault-security-gate", snapshot);
+        let _ = tx.send(true);
+    })
+    .map_err(|_| crate::error::AppError::Other("无法恢复锁定界面，请重新打开窗口".into()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
+    })
+    .await
+    .map_err(|_| crate::error::AppError::Other("确认锁定界面中断，请重试".into()))
+}
+
+#[cfg(target_os = "macos")]
+fn system_security_lock(app: &AppHandle, reason: LockReason) {
+    if objc2::MainThreadMarker::new().is_none() {
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || system_security_lock(&app_main, reason));
+        return;
+    }
+    let state = app.state::<AppState>();
+    let enabled = state
+        .config
+        .try_lock()
+        .map(|cfg| cfg.lock_on_sleep)
+        .unwrap_or(true);
+    if !enabled {
+        return;
+    }
+    macos::add_cover(app);
+    let mut gate = SECURITY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    gate.covered = true;
+    SECURITY_CLOSED.store(true, Ordering::SeqCst);
+    if gate.locking {
+        return;
+    }
+    gate.locking = true;
+    gate.generation += 1;
+    let generation = gate.generation;
+    let snapshot = *gate;
+    drop(gate);
+    state.session_epoch.fetch_add(1, Ordering::SeqCst);
+    let _ = app.emit("vault-security-gate", snapshot);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        crate::commands::vault::lock_in_memory(&state);
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let mut gate = SECURITY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+            if gate.generation != generation {
+                return;
+            }
+            gate.locking = false;
+            let snapshot = *gate;
+            drop(gate);
+            let _ = app_main.emit("vault-security-gate", snapshot);
+            let _ = app_main.emit("vault-auto-locked", reason.as_str());
+        });
+    });
+}
 
 /// 巡检间隔。取 10s：够快让「15 分钟」不至于漂太多，又不至于空转耗电。
 const TICK: Duration = Duration::from_secs(10);
@@ -83,9 +247,28 @@ pub fn workstation_locked() -> Option<bool> {
         }
         Some(false)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::workstation_locked()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
+    }
+}
+
+pub fn screen_lock_detection_available() -> bool {
+    #[cfg(windows)]
+    {
+        true
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos::signals_ready()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        false
     }
 }
 
@@ -127,6 +310,8 @@ pub(crate) fn confirm_lock_reason(
 
 /// 启动后台巡检线程。进程退出时随之结束，无需显式停止。
 pub fn start(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    macos::install(&app);
     std::thread::spawn(move || {
         let mut last_wall = SystemTime::now();
         let mut was_unlocked = false;
@@ -289,8 +474,25 @@ mod tests {
     #[test]
     fn workstation_query_is_well_formed() {
         match workstation_locked() {
-            Some(_) => assert!(cfg!(windows), "只有 Windows 应给出确定结论"),
-            None => assert!(!cfg!(windows), "Windows 必须能给出结论"),
+            Some(_) => assert!(cfg!(any(windows, target_os = "macos"))),
+            None => assert!(!cfg!(windows)),
         }
+    }
+
+    #[test]
+    fn stale_or_early_resume_cannot_reveal_a_window() {
+        let pending = SecurityGateState {
+            generation: 2,
+            covered: true,
+            locking: true,
+        };
+        assert!(!gate_ack_allowed(2, pending, true));
+        let done = SecurityGateState {
+            locking: false,
+            ..pending
+        };
+        assert!(!gate_ack_allowed(1, done, true));
+        assert!(!gate_ack_allowed(2, done, false));
+        assert!(gate_ack_allowed(2, done, true));
     }
 }

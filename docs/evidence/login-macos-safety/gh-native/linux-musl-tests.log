@@ -1,0 +1,21 @@
+
+running 17 tests
+test model::tests::identity_rejects_credential_shapes_and_accepts_bots ... ok
+test model::tests::code_requires_prompt ... ok
+test model::tests::diagnostics_are_allowlisted ... ok
+test process::tests::configuration_file_is_not_a_directory ... ok
+test model::tests::login_completion_requires_owned_success_prompt ... ok
+test model::tests::exact_versions_only ... ok
+test model::tests::gh_config_priority ... ok
+test model::tests::nonactive_success_cannot_mask_active_timeout ... ok
+test model::tests::unknown_schema_and_host_rejected ... ok
+test model::tests::environment_priority_and_mismatch ... ok
+test model::tests::json_exit_zero_is_not_success ... ok
+test process::tests::configuration_probe_is_unique_and_leaves_no_file ... ok
+test process::tests::cancelled_process_is_reaped ... ok
+test process::tests::captures_both_pipes_and_exit_code ... ok
+test process::tests::cancellation_stops_owned_tree_and_preserves_other_process ... ok
+test process::tests::huge_output_is_bounded_without_blocking_the_child ... ok
+test process::tests::process_timeout_is_not_logout ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s

@@ -33,6 +33,17 @@ export interface AutoLockSettings {
 }
 
 export interface BiometricStatus {
+  protection?: {
+    storage: string;
+    policyAvailable: boolean;
+    aclVerifiedThisSession: boolean;
+    bindingPresent: boolean;
+    signingIdentifier: string | null;
+    signingTeam: string | null;
+    signingKind: string;
+    keychainAccessGroups: string[];
+    lastFailure: string | null;
+  } | null;
   available: boolean;
   strong: boolean;
   kind: string;
@@ -51,10 +62,20 @@ export interface InitResult {
 }
 
 export interface CameraPermissionStatus {
+  state?: "notDetermined" | "granted" | "denied" | "restricted" | "unavailable" | "unknown";
+  canRequest?: boolean;
+  settingsAvailable?: boolean;
   granted: boolean;
   permanentlyDenied?: boolean;
 }
+export interface PermissionStatus extends CameraPermissionStatus {
+  state: "notDetermined" | "granted" | "denied" | "restricted" | "unavailable" | "unknown";
+  canRequest: boolean;
+  settingsAvailable: boolean;
+}
 export interface PathCheck {
+  riskId?: string | null;
+  normalizedPath?: string | null;
   warning: string | null;
   error: string | null;
 }
@@ -465,6 +486,12 @@ export interface UpdateSource {
 }
 
 export interface UpdateCheckResult {
+  systemCompatibility?: {
+    compatible: boolean;
+    minimumVersion: string | null;
+    currentVersion: string | null;
+    message: string | null;
+  } | null;
   available: boolean;
   currentVersion: string;
   latestVersion: string | null;
@@ -520,7 +547,7 @@ export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   checkWorkspacePath: (path: string) => invoke<PathCheck>("check_workspace_path", { path }),
   defaultWorkspacePath: () => invoke<string>("default_workspace_path"),
-  vaultInit: (path: string, password: string) => invoke<InitResult>("vault_init", { path, password }),
+  vaultInit: (path: string, password: string, riskAcknowledgement?: string | null) => invoke<InitResult>("vault_init", { path, password, riskAcknowledgement }),
   vaultUnlock: (password: string) => invoke<void>("vault_unlock", { password }),
   vaultUnlockRecovery: (recoveryKey: string) => invoke<void>("vault_unlock_recovery", { recoveryKey }),
   vaultUnlockBiometric: () => invoke<void>("vault_unlock_biometric"),
@@ -657,18 +684,13 @@ export const api = {
   listGitOrgs: (provider: GitProvider) => invoke<string[]>("list_git_orgs", { provider }),
   uploadGitPublicKey: (provider: GitProvider, keyId: string, title: string) =>
     invoke<void>("upload_git_public_key", { provider, keyId, title }),
-  ghCliStatus: () =>
-    invoke<{ installed: boolean; loggedIn: boolean; login: string | null }>("gh_cli_status"),
-  ghCliLogin: () =>
-    invoke<{
-      started: boolean;
-      deviceCode: string | null;
-      installed: boolean;
-      loggedIn: boolean;
-      login: string | null;
-    }>("gh_cli_login"),
-  ghCliCancel: () =>
-    invoke<{ installed: boolean; loggedIn: boolean; login: string | null }>("gh_cli_cancel"),
+  ghCliStatus: () => invoke<import("../shared/ghLogin").GhCliStatus>("gh_cli_status"),
+  ghCliLogin: (acceptStorageRisk: boolean, requireSecureStorage = false) =>
+    invoke<import("../shared/ghLogin").GhLoginAttempt>("gh_cli_login", { acceptStorageRisk, requireSecureStorage }),
+  ghCliLoginState: (attemptId?: string) =>
+    invoke<import("../shared/ghLogin").GhLoginAttempt | null>("gh_cli_login_state", { attemptId }),
+  ghCliCancel: (attemptId: string) =>
+    invoke<import("../shared/ghLogin").GhLoginAttempt>("gh_cli_cancel", { attemptId }),
 
   // backup (M6)
   exportVaultBackup: (destPath: string, password: string, accessPassword: string) =>
@@ -716,6 +738,7 @@ export const api = {
       recoveryKey: string;
       syncConfig: S3Config;
       includeRepos?: boolean;
+      riskAcknowledgement?: string | null;
     }) => invoke<SyncResult>("restore_from_cloud", args),
 
   // update (M7)
@@ -747,12 +770,16 @@ export const api = {
   totpParseUri: (uri: string) => invoke<ParsedTotpPreview>("totp_parse_uri", { uri }),
   totpParseImport: (text: string) => invoke<TotpImportResult>("totp_parse_import", { text }),
   totpImportFromImage: (path: string) => invoke<TotpImportResult>("totp_import_from_image", { path }),
-  totpScanScreen: () => invoke<ScreenHit[]>("totp_scan_screen"),
+  totpScanScreen: (attemptId: string) => invoke<ScreenScanResult>("totp_scan_screen", { attemptId }),
+  totpCancelScreenScan: (attemptId: string) => invoke<boolean>("totp_cancel_screen_scan", { attemptId }),
+  screenRecordingPermission: () => invoke<PermissionStatus>("screen_recording_permission"),
   renderQrPng: (text: string) => invoke<string>("render_qr_png", { text }),
   decodeQrFromImage: (bytes: number[]) => invoke<string[]>("decode_qr_from_image", { bytes }),
-  requestCameraPermission: () =>
-    invoke<CameraPermissionStatus>("request_camera_permission"),
-  openAppPermissionSettings: () => invoke<void>("open_app_permission_settings"),
+  requestCameraPermission: (attemptId?: string) =>
+    invoke<CameraPermissionStatus>("request_camera_permission", { attemptId }),
+  cancelCameraPermission: (attemptId: string) => invoke<boolean>("cancel_camera_permission", { attemptId }),
+  getCameraPermission: () => invoke<PermissionStatus>("get_camera_permission"),
+  openAppPermissionSettings: (kind?: "camera" | "screenRecording") => invoke<void>("open_app_permission_settings", { kind }),
   totpRevealSecret: (id: string, password: string) =>
     invoke<TotpSecretReveal>("totp_reveal_secret", { id, password }),
   totpExportQr: (id: string, password: string) => invoke<string>("totp_export_qr", { id, password }),
@@ -1260,6 +1287,14 @@ export interface ScreenHit {
   parsed: { issuer: string; account: string; algorithm: string; digits: number; period: number; secret?: string };
 }
 
+export interface ScreenScanResult {
+  attemptId: string;
+  hits: ScreenHit[];
+  errors: { display: string | null; code: string; message: string }[];
+  cancelled: boolean;
+  permission: PermissionStatus;
+}
+
 export interface HistoryMeta {
   index: number;
   replacedAt: string;
@@ -1286,9 +1321,11 @@ export interface RevealSettings {
   revealGraceRemainingSecs?: number;
 }
 
-export type ScreenCaptureCapability = "exclude" | "overlay" | "unsupported";
+export type ScreenCaptureCapability = "exclude" | "bestEffort" | "overlay" | "unsupported";
 
 export interface ScreenCaptureSettings {
+  applied?: boolean | null;
+  limitation?: string | null;
   allowScreenshots: boolean;
   capability: ScreenCaptureCapability;
 }

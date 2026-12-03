@@ -393,6 +393,7 @@ export function SettingsMobile() {
             <ScreenshotSetting
               allow={m.allowScreenshots}
               capability={m.screenshotCapability}
+              applied={m.screenshotApplied}
               busy={m.busy}
               onToggle={(next) => void m.toggleAllowScreenshots(next)}
             />

@@ -1,0 +1,21 @@
+[package]
+name = "git-keymaster-apple-native-typecheck"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# This checks the actual Apple adapter source with real objc2 framework bindings.
+# Only application/Tauri glue is stubbed. It does NOT link an app or validate TCC,
+# code signing, Keychain ACL, capture output, or window behavior on a device.
+[dependencies]
+objc2 = "=0.6.4"
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+objc2-foundation = "0.3.2"
+objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "LABiometryType", "LAContext", "LAError", "block2"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage"] }
+objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "SCShareableContent", "SCStream", "SCScreenshotManager", "block2", "objc2-core-graphics"] }
+zeroize = "1"
+
+[lib]
+path = "src/lib.rs"

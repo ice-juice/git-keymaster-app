@@ -30,6 +30,10 @@ pub struct LatestManifest {
     pub manifest_signature: String,
     #[serde(default)]
     pub platforms: HashMap<String, PlatformAsset>,
+    /// Signed minimum OS versions. Presence upgrades the canonical payload to v2;
+    /// legacy clients that verify v1 reject it instead of installing an incompatible package.
+    #[serde(default, rename = "minimumSystemVersions")]
+    pub minimum_system_versions: std::collections::BTreeMap<String, String>,
 }
 
 /// All sources require a signed manifest before version comparisons.
@@ -55,9 +59,7 @@ pub fn is_newer(current: &str, latest: &str) -> bool {
 pub fn versions_equal(a: &str, b: &str) -> bool {
     match (parse_version(a), parse_version(b)) {
         (Some(x), Some(y)) => x == y,
-        _ => {
-            a.trim().trim_start_matches(['v', 'V']) == b.trim().trim_start_matches(['v', 'V'])
-        }
+        _ => a.trim().trim_start_matches(['v', 'V']) == b.trim().trim_start_matches(['v', 'V']),
     }
 }
 
@@ -67,17 +69,24 @@ pub fn canonical_manifest_payload(manifest: &LatestManifest) -> String {
     let mut keys: Vec<&String> = manifest.platforms.keys().collect();
     keys.sort();
     let mut lines = vec![
-        "git-keymaster-update-manifest-v1".to_string(),
+        if manifest.minimum_system_versions.is_empty() {
+            "git-keymaster-update-manifest-v1"
+        } else {
+            "git-keymaster-update-manifest-v2"
+        }
+        .to_string(),
         format!("version:{}", manifest.version.trim()),
     ];
+    for (platform, minimum) in &manifest.minimum_system_versions {
+        lines.push(format!(
+            "minimumSystemVersion:{}\t{}",
+            platform,
+            minimum.trim()
+        ));
+    }
     for key in keys {
         let p = &manifest.platforms[key];
-        lines.push(format!(
-            "{}\t{}\t{}",
-            key,
-            p.url.trim(),
-            p.signature.trim()
-        ));
+        lines.push(format!("{}\t{}\t{}", key, p.url.trim(), p.signature.trim()));
     }
     lines.join("\n")
 }
@@ -126,7 +135,11 @@ pub fn accept_manifest(
 }
 
 /// Only authenticated versions can advance the local rollback floor.
-pub fn record_verified_manifest(trust: ManifestTrust, version: &str, _at_install: bool) -> Result<()> {
+pub fn record_verified_manifest(
+    trust: ManifestTrust,
+    version: &str,
+    _at_install: bool,
+) -> Result<()> {
     match trust {
         ManifestTrust::Signed => watermark::raise_verified(version, true),
     }
@@ -144,7 +157,9 @@ pub fn verify_selected_asset(
     if !versions_equal(version, &manifest.version) {
         return Err(AppError::Invalid("更新版本与已验证清单不一致".into()));
     }
-    let expected = manifest.platforms.get(platform)
+    let expected = manifest
+        .platforms
+        .get(platform)
         .ok_or_else(|| AppError::Invalid("已验证清单缺少当前平台安装包".into()))?;
     let expected_url = Url::parse(expected.url.trim())
         .map_err(|_| AppError::Invalid("已验证清单的安装包地址无效".into()))?;
@@ -153,16 +168,16 @@ pub fn verify_selected_asset(
         || &expected_url != download_url
         || expected.signature.trim() != signature.trim()
     {
-        return Err(AppError::Invalid("下载地址或安装包签名与已验证清单不一致，已拒绝更新".into()));
+        return Err(AppError::Invalid(
+            "下载地址或安装包签名与已验证清单不一致，已拒绝更新".into(),
+        ));
     }
     Ok(())
 }
 
 fn async_http_client(timeout: Duration, proxy: Option<&NetworkProxy>) -> Result<reqwest::Client> {
     // https_only：连重定向也不跟到 http，避免清单/包被降级到明文。
-    let mut builder = reqwest::Client::builder()
-        .timeout(timeout)
-        .https_only(true);
+    let mut builder = reqwest::Client::builder().timeout(timeout).https_only(true);
     if let Some(p) = proxy {
         builder = net::apply_reqwest_async(builder, p)?;
     }
@@ -192,7 +207,10 @@ pub fn manual_download_url(src: &UpdateSource) -> Option<String> {
 }
 
 pub fn platform_asset<'a>(manifest: &'a LatestManifest, key: &str) -> Option<&'a PlatformAsset> {
-    manifest.platforms.get(key).filter(|p| !p.url.trim().is_empty())
+    manifest
+        .platforms
+        .get(key)
+        .filter(|p| !p.url.trim().is_empty())
 }
 
 /// `Git.Keymaster_1.9.0_arm64-v8a.apk` 文件名里的版本。对不上清单 version 就是旧安卓槽位。
@@ -205,8 +223,7 @@ pub fn apk_filename_version(url: &str) -> Option<String> {
 
 pub fn android_asset_matches_version(asset: &PlatformAsset, version: &str) -> bool {
     !asset.signature.trim().is_empty()
-        && apk_filename_version(&asset.url)
-            .is_some_and(|found| versions_equal(&found, version))
+        && apk_filename_version(&asset.url).is_some_and(|found| versions_equal(&found, version))
 }
 
 /// 安卓在调系统安装器之前必须有包级 minisign；空签名等于没签。
@@ -426,6 +443,28 @@ mod tests {
     }
 
     #[test]
+    fn minimum_system_requirement_is_signed_and_cannot_be_stripped_or_lowered() {
+        let key = crate::update::minisign::TestKey::generate();
+        let mut doc = sample_manifest("1.14.0", "pkg-sig", "");
+        doc.minimum_system_versions
+            .insert("darwin".into(), "14.0".into());
+        let payload = canonical_manifest_payload(&doc);
+        assert!(payload.starts_with(
+            "git-keymaster-update-manifest-v2\nversion:1.14.0\nminimumSystemVersion:darwin\t14.0\n"
+        ));
+        doc.manifest_signature = key.sign(payload.as_bytes());
+        let wm = UpdateWatermark::default();
+        assert!(evaluate_manifest_trust(&official_src(), &doc, &wm, &key.pubkey_b64).is_ok());
+        let mut tampered = doc.clone();
+        tampered
+            .minimum_system_versions
+            .insert("darwin".into(), "12.0".into());
+        assert!(evaluate_manifest_trust(&official_src(), &tampered, &wm, &key.pubkey_b64).is_err());
+        tampered.minimum_system_versions.clear();
+        assert!(evaluate_manifest_trust(&official_src(), &tampered, &wm, &key.pubkey_b64).is_err());
+    }
+
+    #[test]
     fn signed_manifest_is_trusted_and_replay_with_fake_version_fails() {
         let key = crate::update::minisign::TestKey::generate();
         let mut doc = sample_manifest("1.6.0", "apk-sig", "");
@@ -450,29 +489,23 @@ mod tests {
     #[test]
     fn unsigned_custom_source_is_rejected() {
         let doc = sample_manifest("1.9.0", "apk-sig", "");
-        let err = evaluate_manifest_trust(
-            &custom_src(),
-            &doc,
-            &UpdateWatermark::default(),
-            "unused",
-        )
-        .unwrap_err()
-        .to_string();
+        let err =
+            evaluate_manifest_trust(&custom_src(), &doc, &UpdateWatermark::default(), "unused")
+                .unwrap_err()
+                .to_string();
         assert!(err.contains("清单签名"), "{err}");
     }
 
     #[test]
     fn official_unsigned_is_rejected_even_on_first_install() {
         let doc = sample_manifest("1.7.0", "apk-sig", "");
-        assert!(
-            evaluate_manifest_trust(
-                &official_src(),
-                &doc,
-                &UpdateWatermark::default(),
-                "unused",
-            )
-            .is_err()
-        );
+        assert!(evaluate_manifest_trust(
+            &official_src(),
+            &doc,
+            &UpdateWatermark::default(),
+            "unused",
+        )
+        .is_err());
         let require = UpdateWatermark {
             highest_seen_version: Some("1.7.0".into()),
             require_signed_manifest: true,
@@ -500,11 +533,25 @@ mod tests {
     fn selected_package_must_match_signed_platform_url_and_signature() {
         let doc = sample_manifest("1.9.0", "apk-sig", "");
         let url = Url::parse("https://example.com/old.exe").unwrap();
-        assert!(verify_selected_asset(&doc, "windows-x86_64", "1.9.0", &url, "old-pkg-sig").is_ok());
-        assert!(verify_selected_asset(&doc, "windows-x86_64", "1.9.0", &url, "different-signed-package").is_err());
+        assert!(
+            verify_selected_asset(&doc, "windows-x86_64", "1.9.0", &url, "old-pkg-sig").is_ok()
+        );
+        assert!(verify_selected_asset(
+            &doc,
+            "windows-x86_64",
+            "1.9.0",
+            &url,
+            "different-signed-package"
+        )
+        .is_err());
         let swapped = Url::parse("https://example.com/replayed.exe").unwrap();
-        assert!(verify_selected_asset(&doc, "windows-x86_64", "1.9.0", &swapped, "old-pkg-sig").is_err());
-        assert!(verify_selected_asset(&doc, "windows-x86_64", "1.8.0", &url, "old-pkg-sig").is_err());
+        assert!(
+            verify_selected_asset(&doc, "windows-x86_64", "1.9.0", &swapped, "old-pkg-sig")
+                .is_err()
+        );
+        assert!(
+            verify_selected_asset(&doc, "windows-x86_64", "1.8.0", &url, "old-pkg-sig").is_err()
+        );
         assert!(verify_selected_asset(&doc, "linux-x86_64", "1.9.0", &url, "old-pkg-sig").is_err());
     }
 

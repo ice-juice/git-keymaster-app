@@ -27,7 +27,7 @@ export interface OnboardingRecord {
 export interface OnboardingView {
   record: OnboardingRecord;
   allowScreenshots: boolean;
-  capability: "exclude" | "overlay" | "unsupported";
+  capability: "exclude" | "bestEffort" | "overlay" | "unsupported";
   captureLimited: boolean;
   launchAtLoginSupported: boolean;
   screenLockDetectable: boolean;

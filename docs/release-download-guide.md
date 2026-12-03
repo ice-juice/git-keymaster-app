@@ -3,7 +3,7 @@
 - **签名文件**：同名 `.sig` 给应用内更新用，一般不用手动下载
 - **Windows（推荐，可在向导里选语言）**：`Git.Keymaster_{{VERSION}}_x64-setup.exe`
 - **Windows MSI**：`Git.Keymaster_{{VERSION}}_x64.msi`（向导不做中英选择，装完后仍可在应用内改语言）
-- **macOS（推荐）**：`Git.Keymaster_{{VERSION}}_universal.dmg`
+- **macOS 14+（Intel / Apple Silicon）**：`Git.Keymaster_{{VERSION}}_universal.dmg`；安装到固定应用目录后启动。14以下系统不要安装此支持线的新包，先按[升级与恢复指南](security-fixes/升级与恢复指南.md)备份和迁移数据。
 - **macOS 更新包**：`*.app.tar.gz` 仅供应用内自动更新，不必手动下载
 - **Linux 自动更新（推荐）**：`Git.Keymaster_{{VERSION}}_amd64.AppImage`，下载后赋予执行权限
 - **Debian / Ubuntu**：`Git.Keymaster_{{VERSION}}_amd64.deb`

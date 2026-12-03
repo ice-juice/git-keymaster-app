@@ -1,4 +1,8 @@
 CFBundleName = "Git Keymaster";
 CFBundleDisplayName = "Git Keymaster";
 NSCameraUsageDescription = "Used to scan 2FA secrets or cloud-storage QR codes.";
-NSFaceIDUsageDescription = "Used to unlock the workspace and confirm viewing codes or passwords.";
+NSDocumentsFolderUsageDescription = "Access your selected workspace and import or export encrypted backups in Documents.";
+NSDesktopFolderUsageDescription = "Access your selected workspace and import or export files on the Desktop.";
+NSDownloadsFolderUsageDescription = "Import files, QR images, or encrypted backups you select in Downloads.";
+NSRemovableVolumesUsageDescription = "Access your selected workspace or encrypted backups on removable drives.";
+NSNetworkVolumesUsageDescription = "Access your selected workspace or encrypted backups on network volumes.";

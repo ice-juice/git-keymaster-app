@@ -55,6 +55,21 @@ pub struct BiometricStatus {
     pub face_available: bool,
     pub preferred_method: String,
     pub enrolled_method: String,
+    pub protection: Option<BiometricProtectionStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiometricProtectionStatus {
+    pub storage: String,
+    pub policy_available: bool,
+    pub acl_verified_this_session: bool,
+    pub binding_present: bool,
+    pub signing_identifier: Option<String>,
+    pub signing_team: Option<String>,
+    pub signing_kind: String,
+    pub keychain_access_groups: Vec<String>,
+    pub last_failure: Option<String>,
 }
 
 #[cfg(windows)]
@@ -83,8 +98,6 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
 }
 
 pub fn bind_window(app: &AppHandle) {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    retire_legacy_apple_binding();
     #[cfg(windows)]
     {
         if let Some(w) = app.get_webview_window("main") {
@@ -129,8 +142,6 @@ pub fn availability() -> BiometricAvailability {
 }
 
 pub fn status(workspace_id: Option<&str>, cfg: &crate::app_config::AppConfig) -> BiometricStatus {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    retire_legacy_apple_binding();
     let avail = availability();
     let preferred = crate::app_config::clamp_biometric_method(&cfg.biometric_method);
     set_session_method(&preferred);
@@ -150,6 +161,10 @@ pub fn status(workspace_id: Option<&str>, cfg: &crate::app_config::AppConfig) ->
     if enrolled {
         set_session_method(&enrolled_method);
     }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let protection = Some(apple::protection_status(enrolled, avail.available));
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let protection = None;
     BiometricStatus {
         available: avail.available,
         strong: avail.strong,
@@ -162,14 +177,75 @@ pub fn status(workspace_id: Option<&str>, cfg: &crate::app_config::AppConfig) ->
         face_available: avail.face,
         preferred_method: preferred,
         enrolled_method,
+        protection,
     }
 }
 
-pub fn enable(vault: &crate::vault::Vault, method: &str) -> Result<()> {
+/// A freshly created OS key is not published until the caller rechecks its vault epoch.
+pub struct PendingEnrollment {
+    file: BiometricEnvFile,
+    previous: Option<BiometricEnvFile>,
+    keep_key: bool,
+}
+
+impl Drop for PendingEnrollment {
+    fn drop(&mut self) {
+        if !self.keep_key {
+            let _ = backend::remove(&self.file.key_ref);
+        }
+    }
+}
+
+impl PendingEnrollment {
+    pub fn commit(mut self, cfg: &mut crate::app_config::AppConfig, method: String) -> Result<()> {
+        // The command holds the config/vault guards only for this short disk transaction.
+        if let Err(error) = store::save(&self.file) {
+            // An atomic replace can report an error after rename/sync and failed
+            // rollback. Keep this ACL key until the envelope state is reconciled.
+            self.keep_key = true;
+            return Err(error);
+        }
+        let mut next = cfg.clone();
+        next.biometric_unlock_enabled = true;
+        next.biometric_reveal_enabled = true;
+        next.biometric_method = method;
+        if let Err(error) = next.save() {
+            let restored = match &self.previous {
+                Some(previous) => store::save(previous),
+                None => store::clear_checked(),
+            };
+            if restored.is_err() {
+                // Do not delete a key that the on-disk envelope may still reference.
+                self.keep_key = true;
+                return Err(AppError::Other("生物识别设置保存失败，原绑定与新密钥均已保留。请使用访问密码或恢复密钥解锁后重试。".into()));
+            }
+            return Err(error);
+        }
+        self.keep_key = true;
+        *cfg = next;
+        if let Some(previous) = &self.previous {
+            if previous.key_ref != self.file.key_ref
+                && previous.platform == store::current_platform()
+            {
+                if let Err(error) = backend::remove(&previous.key_ref) {
+                    log::warn!("新生物识别绑定已保存；旧绑定清理失败：{error}");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn prepare_enrollment(vault: &crate::vault::Vault, method: &str) -> Result<PendingEnrollment> {
     if !vault.is_unlocked() {
         return Err(AppError::Locked);
     }
     let workspace_id = vault.workspace_id();
+    let previous = match store::load() {
+        Ok(file) => Some(file),
+        Err(AppError::NotInitialized) => None,
+        Err(error) => return Err(error),
+    };
     let method = crate::app_config::clamp_biometric_method(method);
     set_session_method(&method);
     let avail = availability();
@@ -187,9 +263,14 @@ pub fn enable(vault: &crate::vault::Vault, method: &str) -> Result<()> {
         ));
     }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let key_ref = format!("{}{}", apple::KEY_PREFIX, workspace_id);
+    let key_ref = format!(
+        "{}{}-{}",
+        apple::KEY_PREFIX,
+        workspace_id,
+        uuid::Uuid::new_v4().simple()
+    );
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    let key_ref = format!("gam-vault-{workspace_id}");
+    let key_ref = format!("gam-vault-{workspace_id}-{}", uuid::Uuid::new_v4().simple());
     let mut challenge = vec![0u8; KEY_LEN];
     crate::vault::crypto::fill_random(&mut challenge);
     let raw = match backend::enroll(&key_ref, &challenge) {
@@ -220,19 +301,20 @@ pub fn enable(vault: &crate::vault::Vault, method: &str) -> Result<()> {
         created_at: crate::util::now_rfc3339(),
         method: Some(method),
     };
-    if let Err(e) = store::save(&file) {
-        let _ = backend::remove(&file.key_ref);
-        return Err(e);
-    }
-    Ok(())
+    Ok(PendingEnrollment {
+        file,
+        previous,
+        keep_key: false,
+    })
 }
 
 pub fn disable() -> Result<()> {
-    if let Ok(file) = store::load() {
-        let _ = backend::remove(&file.key_ref);
+    match store::load() {
+        Ok(file) => backend::remove(&file.key_ref)?,
+        Err(AppError::NotInitialized) => (),
+        Err(error) => return Err(error),
     }
-    store::clear();
-    Ok(())
+    store::clear_checked()
 }
 
 pub fn unlock_master_key(workspace_id: &str) -> Result<MasterKey> {
@@ -261,18 +343,4 @@ pub fn factory_reset_cleanup() {
 pub fn clear_session_secrets() {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     backend::clear_cache();
-}
-
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-fn retire_legacy_apple_binding() {
-    if let Ok(file) = store::load() {
-        if file.platform == store::current_platform()
-            && !file.key_ref.starts_with(apple::KEY_PREFIX)
-        {
-            match backend::remove(&file.key_ref) {
-                Ok(()) => store::clear(),
-                Err(error) => log::warn!("旧生物识别绑定已禁用，但旧密钥材料清理失败：{error}"),
-            }
-        }
-    }
 }

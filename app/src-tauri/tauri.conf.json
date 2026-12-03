@@ -52,7 +52,7 @@
       "en.lproj/InfoPlist.strings": "en.lproj/InfoPlist.strings"
     },
     "macOS": {
-      "minimumSystemVersion": "10.15",
+      "minimumSystemVersion": "14.0",
       "infoPlist": "Info.plist"
     },
     "windows": {

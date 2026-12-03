@@ -13,7 +13,15 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描 2FA 密钥或云存储配置二维码。</string>
-	<key>NSFaceIDUsageDescription</key>
-	<string>用于解锁工作空间并确认查看验证码或账户密码。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>读取您选择的工作空间，并在文稿中导入或导出加密备份。</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>读取您选择的工作空间，并在桌面导入或导出文件。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>导入您选择的文件、二维码图片或加密备份。</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>访问您选择的外接盘工作空间或加密备份。</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>访问您选择的网络卷工作空间或加密备份。</string>
 </dict>
 </plist>

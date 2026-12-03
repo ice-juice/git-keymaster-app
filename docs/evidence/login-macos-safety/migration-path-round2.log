@@ -1,0 +1,36 @@
+   Compiling app v1.13.1 (<项目根目录>\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.20s
+     Running unittests src\lib.rs (app\src-tauri\target\debug\deps\app_lib-e84b379c66e9813d.exe)
+
+running 29 tests
+test config_migration::tests::changed_source_or_destination_rejects_stale_decisions_without_overwrite ... ok
+test config_migration::tests::copies_old_configuration_preserving_original_and_idempotent_receipt ... ok
+test config_migration::tests::corrupted_prepared_file_cannot_commit ... ok
+test config_migration::tests::encrypted_backup_restores_new_vault_with_both_new_credentials_and_keeps_original ... ok
+test config_migration::tests::field_choices_keep_both_workspace_references_without_exposing_secrets ... ok
+test config_migration::tests::incomplete_choices_are_not_defaulted_by_timestamp ... ok
+test config_migration::tests::low_space_and_security_state_change_prevent_commit ... ok
+test config_migration::tests::malformed_target_is_blocked_not_replaced_by_old_config ... ok
+test config_migration::tests::matching_acl_envelope_is_preserved_but_not_silently_enabled ... ok
+test config_migration::tests::missing_sources_remain_new_user_with_recovery_available ... ok
+test config_migration::tests::prepared_commit_without_previous_config_does_not_fake_a_rollback ... ok
+test config_migration::tests::publish_does_not_replace_existing_empty_directory ... ok
+test config_migration::tests::referenced_workspace_missing_or_corrupt_never_becomes_new_user ... ok
+test config_migration::tests::rollback_recognizes_atomic_commit_when_journal_is_still_prepared ... ok
+test config_migration::tests::unreadable_source_file_failure_keeps_original_and_destination_untouched ... ok
+test config_migration::tests::workspace_copy_preserves_source_and_recovers_after_rename_before_journal ... ok
+test config_migration::tests::workspace_copy_rejects_existing_destination_and_source_change ... ok
+test workspace_path::tests::acknowledgement_binds_normalized_location ... ok
+test workspace_path::tests::ascii_local_path_is_ok ... ok
+test workspace_path::tests::drive_colon_is_allowed ... ok
+test workspace_path::tests::empty_is_error ... ok
+test workspace_path::tests::illegal_chars_are_rejected ... ok
+test workspace_path::tests::real_icloud_location_is_detected ... ok
+test workspace_path::tests::regular_file_cannot_be_a_workspace_or_parent ... ok
+test workspace_path::tests::space_and_non_ascii_warn_but_allow ... ok
+test workspace_path::tests::sync_and_space_combine ... ok
+test workspace_path::tests::sync_drive_still_warns ... ok
+test workspace_path::tests::temporary_destination_is_rejected_even_without_cloud_risk ... ok
+test workspace_path::tests::write_probe_leaves_no_fixture_and_reports_io_categories ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 536 filtered out; finished in 34.71s
