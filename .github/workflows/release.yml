@@ -4,9 +4,10 @@
 # - 手动 Run workflow：可选出包；勾选 create_release 时建草稿 Release
 name: Release packages
 
-# Public OAuth identifier, never a token or client secret. Empty keeps login disabled.
+# Public project OAuth identifier; a repository variable can override it for builds.
+# This is not a token or client secret.
 env:
-  GKM_GITHUB_OAUTH_CLIENT_ID: ${{ vars.GKM_GITHUB_OAUTH_CLIENT_ID }}
+  GKM_GITHUB_OAUTH_CLIENT_ID: ${{ vars.GKM_GITHUB_OAUTH_CLIENT_ID || 'Ov23liL3jYSsAM832zTE' }}
 
 on:
   workflow_dispatch:

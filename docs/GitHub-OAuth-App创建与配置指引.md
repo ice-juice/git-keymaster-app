@@ -2,7 +2,7 @@
 
 本指引用于御钥师的原生 GitHub 连接：应用内识别账号、导入组织、上传 SSH 公钥。终端 gh 继续独立登录。
 
-当前专项分支：`feat/native-github-oauth`。功能已接入并通过模拟流程测试；创建 OAuth App 后提供公开 Client ID，即可重新构建原生端并继续真实授权验收。当前验证范围见[实施记录](native-github-oauth-implementation.md)。
+功能已从`feat/native-github-oauth`合入dev/release，模拟流程测试已通过。项目OAuth App已创建并配置公开Client ID；后续构建可使用该标识继续真实授权验收。已经发布的1.14.0包仍未内置该ID，不能通过刷新页面启用。当前验证范围见[实施记录](native-github-oauth-implementation.md)。
 
 ## 1. 打开创建页面
 
@@ -58,6 +58,10 @@ Client ID 是公开的应用标识，可以内置客户端。不要发送 Client
 ## 5. 御钥师中的 Client ID 配置约定
 
 专项实现使用构建变量 `GKM_GITHUB_OAUTH_CLIENT_ID` 注入公开 Client ID，固定使用 GitHub 官方授权端点。它不通过业务页面让终端用户随意修改授权服务器或权限。
+
+2026-12-03已登记项目应用`御钥师 Git Keymaster`，公开Client ID为`Ov23liL3jYSsAM832zTE`。正常发布工作流优先使用同名GitHub Actions仓库变量；变量为空时使用这个项目默认ID。本地开发仍按下述方式显式设置环境变量。既有1.14.0修复工作流保持其原始空ID，以保留已发布产物的复现条件。
+
+本次已使用应用实际请求的`read:org write:public_key offline_access`调用GitHub官方设备码端点，确认Client ID被接受且Device Flow已启用；未完成用户授权、令牌兑换或刷新，未输出或保存设备码、用户码，也未获取账号token。这个检查不等同完整登录通过。浏览器仓库变量保存未获成功读回，因此采用上述公开默认值，不将变量表单填写描述为已保存。
 
 Windows PowerShell 在项目的 `app` 目录运行开发版本时：
 
