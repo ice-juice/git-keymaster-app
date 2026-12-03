@@ -21,8 +21,10 @@ mod windows;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ScreenCaptureCapability {
-    /// Android FLAG_SECURE / Windows WDA / macOS sharingType。
+    /// Android FLAG_SECURE / Windows WDA。
     Exclude,
+    /// macOS sharingType is advisory; modern capture clients can ignore it.
+    BestEffort,
     /// iOS：只能在切到后台时藏内容，系统仍可能允许截屏。
     Overlay,
     /// Linux（Wayland / X11）没有可靠的应用级拦截。
@@ -30,9 +32,13 @@ pub enum ScreenCaptureCapability {
 }
 
 pub fn capability() -> ScreenCaptureCapability {
-    #[cfg(any(windows, target_os = "android", target_os = "macos"))]
+    #[cfg(any(windows, target_os = "android"))]
     {
         ScreenCaptureCapability::Exclude
+    }
+    #[cfg(target_os = "macos")]
+    {
+        ScreenCaptureCapability::BestEffort
     }
     #[cfg(target_os = "ios")]
     {
@@ -51,6 +57,26 @@ pub fn capability() -> ScreenCaptureCapability {
     )))]
     {
         ScreenCaptureCapability::Unsupported
+    }
+}
+
+pub fn limitation(capability: ScreenCaptureCapability) -> Option<&'static str> {
+    match capability {
+        ScreenCaptureCapability::BestEffort => Some("尽力减少部分工具捕获；系统截图和现代录屏仍可能包含本应用内容。不要将此作为防泄露保证。"),
+        ScreenCaptureCapability::Overlay => Some("后台预览可以遮蔽；系统截屏仍可能拍到当前界面。"),
+        ScreenCaptureCapability::Unsupported => Some("当前系统没有可靠的应用级截图拦截接口。"),
+        ScreenCaptureCapability::Exclude => None,
+    }
+}
+
+static LAST_APPLY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// None means the native call has not been checked in this process.
+pub fn applied() -> Option<bool> {
+    match LAST_APPLY.load(std::sync::atomic::Ordering::Acquire) {
+        1 => Some(true),
+        2 => Some(false),
+        _ => None,
     }
 }
 
@@ -101,16 +127,34 @@ pub fn apply(app: &AppHandle, allow_screenshots: bool) {
 /// Onboarding must not equate saving a preference with a successful native API call.
 /// macOS remains best-effort; iOS provides an overlay, never screenshot exclusion.
 pub fn apply_checked(app: &AppHandle, allow_screenshots: bool) -> Result<(), String> {
+    let result = apply_native_checked(app, allow_screenshots);
+    LAST_APPLY.store(
+        if result.is_ok() { 1 } else { 2 },
+        std::sync::atomic::Ordering::Release,
+    );
+    result
+}
+
+fn apply_native_checked(app: &AppHandle, allow_screenshots: bool) -> Result<(), String> {
     #[cfg(target_os = "android")]
-    { android::set_secure_checked(app, !allow_screenshots) }
+    {
+        android::set_secure_checked(app, !allow_screenshots)
+    }
     #[cfg(not(target_os = "android"))]
     {
-        #[cfg(windows)]
-        windows::check_root(app, !allow_screenshots)?;
-        #[cfg(target_os = "linux")]
-        if !allow_screenshots { return Err("Screen capture exclusion is not supported on this platform".into()); }
-        apply(app, allow_screenshots);
-        Ok(())
+        #[cfg(target_os = "macos")]
+        return macos::set_sharing_none_checked(app, !allow_screenshots);
+        #[cfg(not(target_os = "macos"))]
+        {
+            #[cfg(windows)]
+            windows::check_root(app, !allow_screenshots)?;
+            #[cfg(target_os = "linux")]
+            if !allow_screenshots {
+                return Err("Screen capture exclusion is not supported on this platform".into());
+            }
+            apply(app, allow_screenshots);
+            Ok(())
+        }
     }
 }
 
@@ -120,7 +164,9 @@ pub fn apply_from_app(app: &AppHandle) {
         .try_state::<crate::commands::AppState>()
         .map(|state| crate::commands::recover_lock(&state.config).allow_screenshots)
         .unwrap_or(false);
-    apply(app, allow);
+    if let Err(error) = apply_checked(app, allow) {
+        log::warn!("屏幕保护设置未应用：{error}");
+    }
 }
 
 #[cfg(test)]
@@ -129,12 +175,21 @@ mod tests {
 
     #[test]
     fn capability_matches_os() {
-        #[cfg(any(windows, target_os = "android", target_os = "macos"))]
+        #[cfg(any(windows, target_os = "android"))]
         assert_eq!(capability(), ScreenCaptureCapability::Exclude);
+        #[cfg(target_os = "macos")]
+        assert_eq!(capability(), ScreenCaptureCapability::BestEffort);
         #[cfg(target_os = "ios")]
         assert_eq!(capability(), ScreenCaptureCapability::Overlay);
         #[cfg(target_os = "linux")]
         assert_eq!(capability(), ScreenCaptureCapability::Unsupported);
+    }
+
+    #[test]
+    fn best_effort_always_has_a_capture_limitation() {
+        let text = limitation(ScreenCaptureCapability::BestEffort).unwrap();
+        assert!(text.contains("系统截图"));
+        assert!(text.contains("现代录屏"));
     }
 
     #[test]

@@ -92,6 +92,10 @@ export function useTotpModel() {
   const [pendingDelete, setPendingDelete] = useState<TotpEntry | null>(null);
   const [pendingDeleteGroup, setPendingDeleteGroup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [screenScanPending, setScreenScanPending] = useState(false);
+  const [screenScanIssues, setScreenScanIssues] = useState<Array<{ display?: string | null; code: string; message: string }>>([]);
+  const [screenSettingsAvailable, setScreenSettingsAvailable] = useState(false);
+  const screenScanAttempt = useRef<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
 
   const load = useCallback(async () => {
@@ -104,6 +108,12 @@ export function useTotpModel() {
   useEffect(() => {
     load().catch((e) => setErr(errMessage(e)));
   }, [load, dataVersion]);
+
+  useEffect(() => () => {
+    const attempt = screenScanAttempt.current;
+    screenScanAttempt.current = null;
+    if (attempt) void api.totpCancelScreenScan(attempt).catch(() => {});
+  }, []);
 
   useEffect(() => {
     api
@@ -457,10 +467,20 @@ export function useTotpModel() {
   }
 
   async function scanScreen() {
+    if (screenScanAttempt.current) return;
+    const attempt = crypto.randomUUID();
+    screenScanAttempt.current = attempt;
+    setScreenScanPending(true);
+    setScreenScanIssues([]);
+    setScreenSettingsAvailable(false);
     setBusy(true);
     try {
-      const hits = await api.totpScanScreen();
-      if (hits.length === 0) setErr(i18n.t("totp.scanScreenNone"));
+      const result = await api.totpScanScreen(attempt);
+      if (screenScanAttempt.current !== attempt || result.attemptId !== attempt || result.cancelled) return;
+      const hits = result.hits;
+      setScreenScanIssues(result.errors);
+      setScreenSettingsAvailable(result.permission.settingsAvailable);
+      if (hits.length === 0 && result.errors.length === 0) setErr(i18n.t("totp.scanScreenNone"));
       else
         openImportResult({
           source: hits.some((h) => h.uri.toLowerCase().startsWith("otpauth-migration://"))
@@ -476,10 +496,30 @@ export function useTotpModel() {
           batchSize: 1,
         });
     } catch (e) {
-      setErr(errMessage(e));
+      if (screenScanAttempt.current === attempt) setErr(errMessage(e));
     } finally {
-      setBusy(false);
+      if (screenScanAttempt.current === attempt) {
+        screenScanAttempt.current = null;
+        setScreenScanPending(false);
+        setBusy(false);
+      }
     }
+  }
+
+  async function cancelScreenScan() {
+    const attempt = screenScanAttempt.current;
+    screenScanAttempt.current = null;
+    setScreenScanPending(false);
+    setBusy(false);
+    if (attempt) {
+      try { await api.totpCancelScreenScan(attempt); }
+      catch (error) { setErr(errMessage(error)); }
+    }
+  }
+
+  async function openScreenCaptureSettings() {
+    try { await api.openAppPermissionSettings("screenRecording"); }
+    catch (error) { setErr(errMessage(error)); }
   }
 
   async function saveGroup(name: string, color: string | null) {
@@ -760,6 +800,12 @@ export function useTotpModel() {
     importImage,
     scanCamera,
     scanScreen,
+    cancelScreenScan,
+    screenScanPending,
+    screenScanIssues,
+    setScreenScanIssues,
+    screenSettingsAvailable,
+    openScreenCaptureSettings,
     saveGroup,
     requestDeleteGroup,
     confirmDeleteGroup,

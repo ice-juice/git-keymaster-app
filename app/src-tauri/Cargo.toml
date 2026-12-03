@@ -72,10 +72,10 @@ tauri-plugin-updater = "2"
 # 检查更新和下载安装包才能走 SOCKS5。版本必须和插件锁定的 reqwest 0.13 一致。
 updater-reqwest = { package = "reqwest", version = "0.13", default-features = false, features = ["socks"] }
 
-# 屏幕扫码只在 Windows / macOS 上编：
+# xcap only serves the Windows capture path; macOS uses ScreenCaptureKit 14+.
 # - Linux 上 xcap 强制拉 pipewire 0.10 / libspa，和 Ubuntu 22.04 的头文件对不上；
 # - Android / iOS 没有"截屏找二维码"这回事，改用相机扫码。
-[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+[target.'cfg(target_os = "windows")'.dependencies]
 xcap = "0.9"
 
 [target.'cfg(windows)'.dependencies]
@@ -117,11 +117,19 @@ objc2-local-authentication = { version = "0.3.2", default-features = false, feat
 security-framework = "3"
 objc2 = "0.6"
 block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3.2", features = ["NSData", "NSError", "NSString"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage"] }
+objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "SCShareableContent", "SCStream", "SCScreenshotManager", "block2", "objc2-core-graphics",
+] }
 
 # 原生文件选择器只给非 Windows 的桌面平台；移动端走 tauri-plugin-dialog / SAF。
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rfd = "0.15"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # iOS：后台遮罩 + Face ID + UIPasteboard / 打开 http(s)。
 [target.'cfg(target_os = "ios")'.dependencies]

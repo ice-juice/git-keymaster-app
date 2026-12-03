@@ -1,0 +1,36 @@
+   Compiling app v1.13.1 (<项目根目录>\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 03s
+     Running unittests src\lib.rs (app\src-tauri\target\debug\deps\app_lib-e84b379c66e9813d.exe)
+
+running 29 tests
+test autolock::tests::fast_reunlock_after_background_does_not_lock_again ... ok
+test autolock::tests::idle_locks_only_at_or_past_threshold ... ok
+test autolock::tests::locked_sample_does_not_lock_again ... ok
+test autolock::tests::long_wall_jump_is_sleep ... ok
+test autolock::tests::ordinary_scheduling_delay_is_not_sleep ... ok
+test autolock::tests::stale_or_early_resume_cannot_reveal_a_window ... ok
+test autolock::tests::unlock_touch_cancels_pending_idle_relock_but_not_sleep ... ok
+test autolock::tests::vault_wait_is_not_sleep ... ok
+test autolock::tests::workstation_query_is_well_formed ... ok
+test autolock::tests::zero_minutes_never_idle_locks ... ok
+test camera_perm::tests::apple_permission_states_are_not_collapsed_into_granted ... ok
+test camera_perm::tests::camera_cancel_is_owned_and_keeps_single_request_until_finished ... ok
+test commands::window::tests::close_actions_are_known ... ok
+test qrscan::tests::cancelled_scan_cannot_cancel_a_replacement ... ok
+test qrscan::tests::discarded_scan_never_returns_totp_secrets ... ok
+test qrscan::tests::image_limit_rejects_zero_huge_and_overflow_dimensions ... ok
+test qrscan::tests::malformed_scan_id_is_rejected_before_capture ... ok
+test workspace_path::tests::acknowledgement_binds_normalized_location ... ok
+test workspace_path::tests::ascii_local_path_is_ok ... ok
+test workspace_path::tests::drive_colon_is_allowed ... ok
+test workspace_path::tests::empty_is_error ... ok
+test workspace_path::tests::illegal_chars_are_rejected ... ok
+test workspace_path::tests::real_icloud_location_is_detected ... ok
+test workspace_path::tests::regular_file_cannot_be_a_workspace_or_parent ... ok
+test workspace_path::tests::space_and_non_ascii_warn_but_allow ... ok
+test workspace_path::tests::sync_and_space_combine ... ok
+test workspace_path::tests::sync_drive_still_warns ... ok
+test workspace_path::tests::temporary_destination_is_rejected_even_without_cloud_risk ... ok
+test workspace_path::tests::write_probe_leaves_no_fixture_and_reports_io_categories ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 536 filtered out; finished in 0.05s

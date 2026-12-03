@@ -32,10 +32,7 @@ function writeInfoPlistStrings(dir, displayName) {
     displayName === ZH_DISPLAY_NAME
       ? "用于扫描 2FA 密钥或云存储配置二维码。"
       : "Used to scan 2FA secrets or cloud-storage QR codes.";
-  const face =
-    displayName === ZH_DISPLAY_NAME
-      ? "用于解锁工作空间并确认查看验证码或账户密码。"
-      : "Used to unlock the workspace and confirm viewing codes or passwords.";
+  const english = displayName !== ZH_DISPLAY_NAME;
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
     path.join(dir, "InfoPlist.strings"),
@@ -43,7 +40,7 @@ function writeInfoPlistStrings(dir, displayName) {
       `CFBundleName = "${displayName}";`,
       `CFBundleDisplayName = "${displayName}";`,
       `NSCameraUsageDescription = "${camera}";`,
-      `NSFaceIDUsageDescription = "${face}";`,
+      ...Object.entries(folderPurposes).map(([key, text]) => `${key} = "${text[english ? 1 : 0]}";`),
       "",
     ].join("\n"),
     "utf-8",
@@ -72,6 +69,13 @@ if (tauriConf.app && tauriConf.app.windows && tauriConf.app.windows[0]) {
 
 const cameraZh = "用于扫描 2FA 密钥或云存储配置二维码。";
 const faceZh = "用于解锁工作空间并确认查看验证码或账户密码。";
+const folderPurposes = {
+  NSDocumentsFolderUsageDescription: ["读取您选择的工作空间，并在文稿中导入或导出加密备份。", "Access your selected workspace and import or export encrypted backups in Documents."],
+  NSDesktopFolderUsageDescription: ["读取您选择的工作空间，并在桌面导入或导出文件。", "Access your selected workspace and import or export files on the Desktop."],
+  NSDownloadsFolderUsageDescription: ["导入您选择的文件、二维码图片或加密备份。", "Import files, QR images, or encrypted backups you select in Downloads."],
+  NSRemovableVolumesUsageDescription: ["访问您选择的外接盘工作空间或加密备份。", "Access your selected workspace or encrypted backups on removable drives."],
+  NSNetworkVolumesUsageDescription: ["访问您选择的网络卷工作空间或加密备份。", "Access your selected workspace or encrypted backups on network volumes."],
+};
 
 const infoPlistPath = path.join(rootDir, "app", "src-tauri", "Info.plist");
 if (fs.existsSync(infoPlistPath)) {
@@ -79,7 +83,9 @@ if (fs.existsSync(infoPlistPath)) {
   plist = upsertPlistString(plist, "CFBundleDisplayName", ZH_DISPLAY_NAME);
   plist = upsertPlistString(plist, "CFBundleName", ZH_DISPLAY_NAME);
   plist = upsertPlistString(plist, "NSCameraUsageDescription", cameraZh);
-  plist = upsertPlistString(plist, "NSFaceIDUsageDescription", faceZh);
+  // Face ID is an iOS purpose string; do not reintroduce it to the macOS bundle.
+  plist = plist.replace(/\s*<key>NSFaceIDUsageDescription<\/key>\s*<string>[^<]*<\/string>/g, "");
+  for (const [key, text] of Object.entries(folderPurposes)) plist = upsertPlistString(plist, key, text[0]);
   fs.writeFileSync(infoPlistPath, plist, "utf-8");
 }
 

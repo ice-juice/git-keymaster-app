@@ -17,6 +17,9 @@ export function InitView({ variant }: { variant: "desktop" | "mobile" }) {
     step,
     path,
     warning,
+    pathRiskId,
+    acknowledgedRisk,
+    acceptPathRisk,
     pw,
     pw2,
     recovery,
@@ -224,6 +227,9 @@ export function InitView({ variant }: { variant: "desktop" | "mobile" }) {
                       <small>{compact ? t("init.restoreDescMobile") : t("init.restoreDesc")}</small>
                     </span>
                   </button>
+                  {!compact && <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event("open-configuration-recovery"))}>
+                    {t("init.locateExisting", { defaultValue: "找回原工作空间 / 本地备份" })}
+                  </button>}
                 </div>
               )}
 
@@ -254,6 +260,10 @@ export function InitView({ variant }: { variant: "desktop" | "mobile" }) {
                     <div className="hint">{t("init.pathHint")}</div>
                   </div>
                   {warning && <div className="callout warn">⚠️ {warning}</div>}
+                  {pathRiskId && <label className="row">
+                    <input type="checkbox" checked={acknowledgedRisk === pathRiskId} onChange={e => acceptPathRisk(e.target.checked)} />
+                    {t("init.cloudRiskAccept", { defaultValue: "我了解此云盘目录的并发写入和文件丢失风险，仍要继续" })}
+                  </label>}
                 </div>
               )}
 

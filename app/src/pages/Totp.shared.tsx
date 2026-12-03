@@ -387,6 +387,31 @@ export function TotpDialogs({ m, skipEditor }: { m: TotpModel; skipEditor?: bool
     <>
       <ErrorDialog message={m.err} onClose={() => m.setErr("")} />
 
+      {(m.screenScanPending || m.screenScanIssues.length > 0) && (
+        <div className="modal-backdrop">
+          <div className="modal" role="dialog" aria-modal="true" aria-label={t("pages.scanScreen")}>
+            <h3>{t("pages.scanScreen")}</h3>
+            {m.screenScanPending ? (
+              <p role="status">{t("totp.screenScanPending", { defaultValue: "Scanning screens. You can cancel while waiting for system permission." })}</p>
+            ) : m.screenScanIssues.map((issue, index) => (
+              <p key={`${issue.code}-${index}`}>{issue.display ? `${issue.display}: ` : ""}{issue.message}</p>
+            ))}
+            <div className="actions">
+              {m.screenScanPending ? (
+                <button className="btn" onClick={() => void m.cancelScreenScan()}>{t("common.cancel")}</button>
+              ) : (
+                <>
+                  {m.screenSettingsAvailable && <button className="btn" onClick={() => void m.openScreenCaptureSettings()}>{t("qrscan.openSettings")}</button>}
+                  <button className="btn" onClick={() => { m.setScreenScanIssues([]); void m.scanScreen(); }}>{t("qrscan.retry")}</button>
+                  <button className="btn" onClick={() => { m.setScreenScanIssues([]); void m.importImage(); }}>{t("pages.importImage")}</button>
+                  <button className="btn" onClick={() => m.setScreenScanIssues([])}>{t("common.close")}</button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {m.reauth && (
         <ReauthDialog
           onCancel={() => m.reauthCancel.current?.()}

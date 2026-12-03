@@ -1,0 +1,20 @@
+[package]
+name = "git-keymaster-gh-native-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Compile and test the real gh model/process sources without a Tauri runtime.
+# This does not authenticate a GitHub account or execute a downloaded gh binary.
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.151"
+semver = "=1.0.28"
+zeroize = "=1.9.0"
+uuid = { version = "=1.26.0", features = ["v4"] }
+
+[dev-dependencies]
+libc = "=0.2.191"
+
+[lib]
+path = "src/lib.rs"

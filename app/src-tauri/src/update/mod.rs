@@ -2,6 +2,7 @@
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod checker;
+pub mod compatibility;
 pub mod manifest;
 pub mod minisign;
 pub mod scheduler;
@@ -20,6 +21,7 @@ use tauri::AppHandle;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCheckResult {
+    pub system_compatibility: Option<compatibility::SystemCompatibility>,
     pub available: bool,
     pub current_version: String,
     pub latest_version: Option<String>,
@@ -44,6 +46,7 @@ impl UpdateCheckResult {
         store_update_supported: bool,
     ) -> Self {
         Self {
+            system_compatibility: None,
             available: false,
             current_version,
             latest_version: None,

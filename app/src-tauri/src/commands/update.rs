@@ -111,6 +111,11 @@ async fn install_inner(app: &AppHandle, state: &AppState) -> Result<()> {
         .ok_or_else(|| AppError::Invalid("远端尚未发布更新清单".into()))?;
     let wm = update::watermark::load();
     let trust = update::manifest::accept_manifest(&src, &doc, &wm)?;
+    // Recheck the newly fetched, authenticated document at install time; a prior
+    // check result in the WebView never authorizes this operation.
+    update::compatibility::require_compatible(&update::compatibility::current(
+        &doc, &platform::updater_platform_key(),
+    ))?;
     if !update::checker::is_newer(&app.package_info().version.to_string(), &doc.version) {
         return Err(AppError::Invalid("不允许安装更低或相同版本".into()));
     }

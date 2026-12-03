@@ -16,7 +16,15 @@ export function canonicalManifestPayload(data) {
   const version = String(data?.version || "").trim();
   const platforms = data?.platforms && typeof data.platforms === "object" ? data.platforms : {};
   const keys = Object.keys(platforms).sort();
-  const lines = ["git-keymaster-update-manifest-v1", `version:${version}`];
+  const minimums = data?.minimumSystemVersions || {};
+  const minimumKeys = Object.keys(minimums).sort();
+  const lines = [minimumKeys.length ? "git-keymaster-update-manifest-v2" : "git-keymaster-update-manifest-v1", `version:${version}`];
+  for (const platform of minimumKeys) {
+    if (!/^[a-z][a-z0-9-]*$/.test(platform) || !/^\d+(?:\.\d+){0,2}$/.test(String(minimums[platform]).trim())) {
+      throw new Error("Invalid minimum system version");
+    }
+    lines.push(`minimumSystemVersion:${platform}\t${String(minimums[platform]).trim()}`);
+  }
   for (const key of keys) {
     const p = platforms[key] && typeof platforms[key] === "object" ? platforms[key] : {};
     lines.push(`${key}\t${String(p.url || "").trim()}\t${String(p.signature || "").trim()}`);
@@ -33,6 +41,9 @@ export function serializeLatestJson(data) {
   };
   if (data.manifestSignature) {
     out.manifestSignature = data.manifestSignature;
+  }
+  if (data.minimumSystemVersions && Object.keys(data.minimumSystemVersions).length) {
+    out.minimumSystemVersions = data.minimumSystemVersions;
   }
   return `${JSON.stringify(out, null, 2)}\n`;
 }

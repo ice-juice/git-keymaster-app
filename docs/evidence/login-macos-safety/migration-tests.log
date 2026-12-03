@@ -1,0 +1,22 @@
+   Compiling app v1.13.1 (<项目根目录>\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 49.04s
+     Running unittests src\lib.rs (app\src-tauri\target\debug\deps\app_lib-e84b379c66e9813d.exe)
+
+running 15 tests
+test config_migration::tests::changed_source_or_destination_rejects_stale_decisions_without_overwrite ... ok
+test config_migration::tests::copies_old_configuration_preserving_original_and_idempotent_receipt ... ok
+test config_migration::tests::corrupted_prepared_file_cannot_commit ... ok
+test config_migration::tests::encrypted_backup_restores_new_vault_with_both_new_credentials_and_keeps_original ... ok
+test config_migration::tests::field_choices_keep_both_workspace_references_without_exposing_secrets ... ok
+test config_migration::tests::incomplete_choices_are_not_defaulted_by_timestamp ... ok
+test config_migration::tests::low_space_and_security_state_change_prevent_commit ... ok
+test config_migration::tests::malformed_target_is_blocked_not_replaced_by_old_config ... ok
+test config_migration::tests::matching_acl_envelope_is_preserved_but_not_silently_enabled ... ok
+test config_migration::tests::missing_sources_remain_new_user_with_recovery_available ... ok
+test config_migration::tests::prepared_commit_without_previous_config_does_not_fake_a_rollback ... ok
+test config_migration::tests::referenced_workspace_missing_or_corrupt_never_becomes_new_user ... ok
+test config_migration::tests::rollback_recognizes_atomic_commit_when_journal_is_still_prepared ... ok
+test config_migration::tests::workspace_copy_preserves_source_and_recovers_after_rename_before_journal ... ok
+test config_migration::tests::workspace_copy_rejects_existing_destination_and_source_change ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 543 filtered out; finished in 33.86s

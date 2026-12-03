@@ -74,6 +74,7 @@ pub async fn check(
                 None
             };
             Ok(UpdateCheckResult {
+                system_compatibility: None,
                 available: newer && (asset_url.is_some() || !sideload),
                 current_version,
                 latest_version: Some(latest),

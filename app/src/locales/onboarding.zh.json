@@ -33,6 +33,8 @@
   "autostart": "随系统登录启动",
   "autostartHint": "只启动应用，不会自动解锁。",
   "capture": "开启截图与录屏防护",
+  "bestEffort": "尽力减少画面捕获",
+  "bestEffortPreference": "这里保存的是保护偏好，不代表系统截图或录屏已被阻止。",
   "overlay": "开启后台预览保护",
   "recommended": "推荐",
   "captureHint": "减少系统捕获应用画面的风险。开启后，截图反馈、投屏或远程协助可能无法显示窗口内容。",

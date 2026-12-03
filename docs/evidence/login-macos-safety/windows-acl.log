@@ -1,0 +1,9 @@
+   Compiling app v1.13.1 (<项目根目录>\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.40s
+     Running unittests src\lib.rs (app\src-tauri\target\debug\deps\app_lib-e84b379c66e9813d.exe)
+
+running 2 tests
+test platform::windows::tests::long_restore_paths_keep_the_same_owner_only_protected_dacl ... ok
+test platform::windows::tests::secure_file_replaces_explicit_everyone_ace_with_one_protected_allow ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 558 filtered out; finished in 0.02s

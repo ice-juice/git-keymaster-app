@@ -86,8 +86,9 @@ export function useSettingsModel() {
   const [bio, setBio] = useState<BiometricStatus | null>(null);
   const [bioPw, setBioPw] = useState("");
   const [allowScreenshots, setAllowScreenshots] = useState(false);
+  const [screenshotApplied, setScreenshotApplied] = useState<boolean | null>(null);
   const [screenshotCapability, setScreenshotCapability] =
-    useState<ScreenCaptureCapability>("exclude");
+    useState<ScreenCaptureCapability>("unsupported");
 
   useEffect(() => {
     setGraceDays(String(status?.graceDays ?? 0));
@@ -102,6 +103,7 @@ export function useSettingsModel() {
     api.getScreenCaptureSettings().then((s) => {
       setAllowScreenshots(!!s.allowScreenshots);
       setScreenshotCapability(s.capability);
+      setScreenshotApplied(s.applied ?? null);
     }).catch(() => {});
     api.biometricStatus().then(setBio).catch(() => setBio(null));
   }, []);
@@ -301,7 +303,8 @@ export function useSettingsModel() {
       const s = await api.setAllowScreenshots(enabled);
       setAllowScreenshots(!!s.allowScreenshots);
       setScreenshotCapability(s.capability);
-      setMsg(enabled ? t("settings.screenshotOn") : t("settings.screenshotOff"));
+      setScreenshotApplied(s.applied ?? null);
+      setMsg(s.capability === "bestEffort" ? t("settings.screenshotPreferenceSaved") : enabled ? t("settings.screenshotOn") : t("settings.screenshotOff"));
       setChecklistNonce((n) => n + 1);
     } catch (e) {
       setErr(errMessage(e));
@@ -387,6 +390,7 @@ export function useSettingsModel() {
     toggleBioSecret,
     allowScreenshots,
     screenshotCapability,
+    screenshotApplied,
     toggleAllowScreenshots,
     toggleLaunch,
     toggleMobileBackgroundRun,

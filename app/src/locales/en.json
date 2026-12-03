@@ -185,6 +185,10 @@
     "useNoun": "Use {{name}}"
   },
   "init": {
+    "securityStateChanged": "Security state changed; the old operation result was discarded. Any created vault is retained and can be located through workspace recovery.",
+    "cloudRiskRequired": "Accept the risk for this cloud folder, or choose a persistent local folder",
+    "cloudRiskAccept": "I understand the concurrent-write and data-loss risks of this cloud folder and want to continue",
+    "locateExisting": "Locate existing workspace / local backup",
     "sidebarCreate": "Workspace setup",
     "sidebarRestore": "Cloud restore",
     "wizardSteps": "Wizard steps",
@@ -506,6 +510,15 @@
     "screenshotAllowTip": "Off by default so codes and secrets are not captured by system screenshots, recordings, or some screen-sharing tools. Turn on only to back up a QR code or show the UI to support.",
     "screenshotAllowHint": "When on, this app can be captured; turning it off restores protection immediately",
     "screenshotHintExclude": "By default, system screenshots, recordings, and some screen-sharing tools cannot capture this window (you may see a black frame). Turn on to capture QR codes or share the UI.",
+    "configurationRecovery": "Configuration and workspace recovery",
+    "screenshotPreferenceSaved": "Protection preference saved. System screenshots and modern recorders may still capture the window.",
+    "screenshotAppliedAdvisory": "The system accepted the window-sharing preference; this does not mean screenshots or recordings are blocked.",
+    "screenshotApplyFailed": "The system could not apply the window-sharing preference. Try again; the window may still be captured.",
+    "screenshotApplyUnknown": "The system has not confirmed application of the window-sharing preference.",
+    "bioAclVerified": "System Keychain authentication was verified this session. Enrollment is bound to this device and current biometric set.",
+    "bioAclPending": "Device authentication capability and vault enrollment are checked separately. The protected Keychain item has not been verified this session.",
+    "bioAclRecovery": "If system authentication cannot complete, unlock with your password or recovery key, then check or re-enroll biometrics.",
+    "screenshotHintBestEffort": "macOS can only reduce capture by some tools. System screenshots and modern recording tools may still capture the app. This setting cannot guarantee protection against disclosure.",
     "screenshotHintOverlay": "iOS does not let apps fully block screenshots. When this is off, the app hides its contents in the app switcher. The system may still allow a screenshot.",
     "screenshotHintUnsupported": "This system cannot intercept screenshots. The switch is remembered, but local captures can still include this window.",
     "screenshotOn": "Screenshots are allowed. This window can be captured.",
@@ -780,7 +793,7 @@
   },
   "ghCli": {
     "title": "GitHub CLI",
-    "hint": "Sign the local gh CLI in so the terminal and Cursor can publish Releases. This opens GitHub’s device login page; the one-time code appears here and in the console. gh keeps the token; it is not stored here.",
+    "hint": "Sign the local gh CLI in so the terminal and Cursor can publish Releases. gh opens the sign-in page; the one-time code appears here. gh keeps the token; it is not stored here.",
     "status": "Status",
     "missing": "GitHub CLI is not installed",
     "loggedOut": "Installed, not signed in",
@@ -791,8 +804,10 @@
     "cancelled": "GitHub CLI sign-in was cancelled",
     "loggingIn": "Getting the one-time code…",
     "deviceCode": "Enter this code in the 8 boxes on GitHub",
+    "openDevice": "Open GitHub device page",
+    "codeExpiry": "The code is valid for about 15 minutes. If GitHub says it cannot find the code, sign in again to get a new one.",
     "pasteCode": "The code is copied. Paste it in the browser, click Continue, and this page will show Signed in.",
-    "noCode": "No code yet. Check the one-time code line in the console window, or sign in again.",
+    "noCode": "No code yet. Try signing in again; if it still fails, run gh auth login in a terminal to check.",
     "install": "Open install guide",
     "ok": "Signed in to GitHub CLI as {{name}}",
     "okNoName": "GitHub CLI is signed in"
@@ -1207,6 +1222,8 @@
     "lockerStepFailed": "Failed"
   },
   "qrscan": {
+    "permRestricted": "Camera access is restricted by system policy; check device management settings",
+    "cameraBusy": "The camera is busy or unavailable; close other camera apps and try again",
     "title": "Scan QR code",
     "hint": "Place the QR code in the frame to scan",
     "close": "Close",
@@ -1643,6 +1660,7 @@
     "confirm": "Confirm"
   },
   "totp": {
+    "screenScanPending": "Scanning the screen. You can cancel or import an image or URI instead",
     "newGroup": "+ New group",
     "search": "Search issuer / account / note",
     "cards": "Cards",

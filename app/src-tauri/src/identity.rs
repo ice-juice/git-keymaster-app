@@ -66,7 +66,7 @@ pub fn init_base_dir(dir: PathBuf) {
 ///
 /// Windows 继续用 `%APPDATA%`（与现有 `git-keymaster` 目录一致）。
 /// macOS / Linux 没有 `APPDATA`，以前会落到临时目录，虚拟机或系统重启后配置消失，
-/// 启动就被当成未初始化。这里改到用户配置目录。只有连家目录都没有时才用临时目录。
+/// 启动就被当成未初始化。这里只解析用户配置目录；缺少持久位置时返回空哨兵，写入入口必须失败关闭。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostKind {
     Windows,
@@ -111,7 +111,7 @@ pub fn resolve_config_base(
         }
         HostKind::Other => {}
     }
-    std::env::temp_dir()
+    PathBuf::new()
 }
 
 fn current_host() -> HostKind {
@@ -152,6 +152,35 @@ pub fn config_base_dir() -> PathBuf {
     )
 }
 
+/// Writing configuration without a durable user location must fail closed.
+/// A missing location yields an empty discovery sentinel, never a writable temp fallback.
+pub fn ensure_persistent_config_base() -> crate::error::Result<()> {
+    use crate::error::AppError;
+    if let Some(base) = BASE_DIR.get() {
+        if base.is_absolute() {
+            return Ok(());
+        }
+        return Err(AppError::Invalid("应用配置目录不是持久绝对路径".into()));
+    }
+    let appdata = std::env::var("APPDATA").ok();
+    let user_home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok();
+    let xdg = std::env::var("XDG_CONFIG_HOME").ok();
+    let supplied = non_empty(appdata.as_deref()).is_some()
+        || non_empty(user_home.as_deref()).is_some()
+        || (current_host() == HostKind::Linux && non_empty(xdg.as_deref()).is_some());
+    if !supplied || !config_base_dir().is_absolute() {
+        return Err(AppError::Invalid("无法确定持久配置目录。请恢复当前用户的家目录环境后重试；不会在临时目录创建配置或保险库".into()));
+    }
+    if crate::workspace_path::is_temporary(&config_base_dir()) {
+        return Err(AppError::Invalid(
+            "配置根目录位于临时位置，请恢复持久用户目录；原配置保留".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn app_config_dir() -> PathBuf {
     config_base_dir().join(APP_DIR)
 }
@@ -183,6 +212,10 @@ pub fn legacy_app_config_dir() -> PathBuf {
 
 /// 若新目录还没有 `config.json`、旧目录存在，则整目录拷贝到新位置。旧目录不删。
 pub fn migrate_app_data() {
+    // macOS migration needs an explicit preview, conflict decision and journal.
+    if cfg!(target_os = "macos") || ensure_persistent_config_base().is_err() {
+        return;
+    }
     let new_dir = app_config_dir();
     let old_dir = legacy_app_config_dir();
     if new_dir.join("config.json").is_file() {
@@ -208,6 +241,9 @@ pub fn migrate_app_data() {
 /// Android 上 JS `appDataDir()` 有时是包根，Rust `app_data_dir()` 是 `files/`。
 /// 若上层已经有 `git-keymaster/config.json` 而当前配置根还没有，拷过来。
 pub fn adopt_parent_app_config() {
+    if ensure_persistent_config_base().is_err() {
+        return;
+    }
     let new_dir = app_config_dir();
     if new_dir.join("config.json").is_file() {
         return;
@@ -243,7 +279,11 @@ pub fn copy_file_if_missing(src: &Path, dest: &Path) -> bool {
     }
     match std::fs::copy(src, dest) {
         Ok(_) => {
-            log::info!("已拷贝 {} → {}（旧文件保留作备份）", src.display(), dest.display());
+            log::info!(
+                "已拷贝 {} → {}（旧文件保留作备份）",
+                src.display(),
+                dest.display()
+            );
             true
         }
         Err(e) => {
@@ -290,9 +330,18 @@ mod tests {
         std::fs::create_dir_all(&new).unwrap();
         std::fs::write(new.join("keep.json"), b"keep").unwrap();
         copy_dir_recursive(&old, &new).unwrap();
-        assert_eq!(std::fs::read_to_string(new.join("config.json")).unwrap(), "old-cfg");
-        assert_eq!(std::fs::read_to_string(new.join("sub").join("a.txt")).unwrap(), "a");
-        assert_eq!(std::fs::read_to_string(new.join("keep.json")).unwrap(), "keep");
+        assert_eq!(
+            std::fs::read_to_string(new.join("config.json")).unwrap(),
+            "old-cfg"
+        );
+        assert_eq!(
+            std::fs::read_to_string(new.join("sub").join("a.txt")).unwrap(),
+            "a"
+        );
+        assert_eq!(
+            std::fs::read_to_string(new.join("keep.json")).unwrap(),
+            "keep"
+        );
         assert!(old.join("config.json").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -317,16 +366,21 @@ mod tests {
         let xdg = resolve_config_base(None, Some("/home/dev"), Some("/data/cfg"), HostKind::Linux);
         assert_eq!(xdg, PathBuf::from("/data/cfg"));
         let mac = resolve_config_base(None, Some("/Users/dev"), None, HostKind::Macos);
-        assert_eq!(
-            mac,
-            PathBuf::from("/Users/dev/Library/Application Support")
+        assert_eq!(mac, PathBuf::from("/Users/dev/Library/Application Support"));
+        let win = resolve_config_base(
+            Some(r"C:\Users\dev\AppData\Roaming"),
+            None,
+            None,
+            HostKind::Windows,
         );
-        let win = resolve_config_base(Some(r"C:\Users\dev\AppData\Roaming"), None, None, HostKind::Windows);
         assert_eq!(win, PathBuf::from(r"C:\Users\dev\AppData\Roaming"));
-        let win_fallback = resolve_config_base(None, Some(r"C:\Users\dev"), None, HostKind::Windows);
+        let win_fallback =
+            resolve_config_base(None, Some(r"C:\Users\dev"), None, HostKind::Windows);
         assert_eq!(
             win_fallback,
-            PathBuf::from(r"C:\Users\dev").join("AppData").join("Roaming")
+            PathBuf::from(r"C:\Users\dev")
+                .join("AppData")
+                .join("Roaming")
         );
     }
 
@@ -336,5 +390,19 @@ mod tests {
         assert!(accepted_s3_kind(S3_KIND));
         assert!(accepted_s3_kind(LEGACY_S3_KIND));
         assert!(!accepted_s3_kind("other-app"));
+    }
+
+    #[test]
+    fn missing_user_directories_do_not_resolve_to_temp_storage() {
+        for host in [
+            HostKind::Windows,
+            HostKind::Macos,
+            HostKind::Linux,
+            HostKind::Other,
+        ] {
+            assert!(resolve_config_base(None, None, None, host)
+                .as_os_str()
+                .is_empty());
+        }
     }
 }

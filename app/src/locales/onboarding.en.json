@@ -33,6 +33,8 @@
   "autostart": "Start when I sign in",
   "autostartHint": "Starts the app without automatically unlocking it.",
   "capture": "Enable screenshot and recording protection",
+  "bestEffort": "Reduce screen capture where possible",
+  "bestEffortPreference": "This saves a protection preference; it does not confirm that screenshots or recordings are blocked.",
   "overlay": "Protect background previews",
   "recommended": "Recommended",
   "captureHint": "Reduce capture of app content. Screenshots, screen sharing and remote assistance may not show the window.",

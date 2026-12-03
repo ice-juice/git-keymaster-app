@@ -1,3 +1,5 @@
+import { GhCliSettings } from "../ui/GhCliSettings";
+export { GhCliSettings } from "../ui/GhCliSettings";
 import { useEffect, useRef, useState } from "react";
 import { OnboardingSettingsCard } from "../ui/OnboardingSettingsCard";
 import { RecoveryKeyRotation } from "../ui/RecoveryKeyRotation";
@@ -18,7 +20,6 @@ import {
   FileCog,
   Play,
   Fingerprint,
-  Terminal,
 } from "lucide-react";
 import {
   api,
@@ -356,147 +357,6 @@ export function GithubPatSettings({ writesLocked }: { writesLocked: boolean }) {
         <button type="button" className="btn ghost sm" disabled={busy || writesLocked || !configured} onClick={clear}>
           {t("pat.clear")}
         </button>
-      </div>
-    </div>
-  );
-}
-
-const GH_CLI_INSTALL_URL = "https://cli.github.com/";
-const GH_CLI_DEVICE_URL = "https://github.com/login/device";
-
-export function GhCliSettings() {
-  const { t } = useTranslation();
-  const [installed, setInstalled] = useState(false);
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [login, setLogin] = useState("");
-  const [deviceCode, setDeviceCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [msg, setMsg] = useState("");
-  const cancelSeq = useRef(0);
-
-  async function refresh() {
-    const s = await api.ghCliStatus();
-    setInstalled(s.installed);
-    setLoggedIn(s.loggedIn);
-    setLogin(s.login ?? "");
-    return s;
-  }
-
-  useEffect(() => {
-    refresh().catch((e) => setErr(errMessage(e)));
-  }, []);
-
-  useEffect(() => {
-    if (!deviceCode || loggedIn) return;
-    const timer = window.setInterval(() => {
-      refresh()
-        .then((s) => {
-          if (s.loggedIn) {
-            setDeviceCode("");
-            setBusy(false);
-            setMsg(s.login ? t("ghCli.ok", { name: s.login }) : t("ghCli.okNoName"));
-          }
-        })
-        .catch(() => undefined);
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [deviceCode, loggedIn, t]);
-
-  async function loginWeb() {
-    setErr("");
-    setMsg("");
-    setDeviceCode("");
-    setBusy(true);
-    const seq = cancelSeq.current;
-    try {
-      await api.openUrl(GH_CLI_DEVICE_URL);
-      const s = await api.ghCliLogin();
-      if (seq !== cancelSeq.current) return;
-      setInstalled(s.installed);
-      setLoggedIn(s.loggedIn);
-      setLogin(s.login ?? "");
-      if (s.loggedIn) {
-        setMsg(s.login ? t("ghCli.ok", { name: s.login }) : t("ghCli.okNoName"));
-        setBusy(false);
-        return;
-      }
-      if (s.deviceCode) {
-        setDeviceCode(s.deviceCode);
-        setMsg(t("ghCli.pasteCode"));
-      } else {
-        setMsg(t("ghCli.noCode"));
-      }
-    } catch (e) {
-      setErr(errMessage(e));
-      refresh().catch(() => undefined);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function cancelLogin() {
-    setErr("");
-    cancelSeq.current += 1;
-    setBusy(true);
-    try {
-      const s = await api.ghCliCancel();
-      setInstalled(s.installed);
-      setLoggedIn(s.loggedIn);
-      setLogin(s.login ?? "");
-      setDeviceCode("");
-      setMsg(t("ghCli.cancelled"));
-    } catch (e) {
-      setErr(errMessage(e));
-      refresh().catch(() => undefined);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="stack" id="setting-gh-cli">
-      <ErrorDialog message={err} onClose={() => setErr("")} />
-      {msg && <div className="callout info">{msg}</div>}
-      <div className="kv">
-        <span className="muted">{t("ghCli.status")}</span>
-        <span>
-          {!installed ? (
-            <Badge kind="warn">{t("ghCli.missing")}</Badge>
-          ) : loggedIn ? (
-            <Badge kind="good">
-              {t("ghCli.loggedIn")}
-              {login ? ` · ${login}` : ""}
-            </Badge>
-          ) : (
-            <Badge kind="warn">{t("ghCli.loggedOut")}</Badge>
-          )}
-        </span>
-      </div>
-      {deviceCode && !loggedIn && (
-        <div className="callout info" style={{ fontSize: 13 }}>
-          <div className="muted">{t("ghCli.deviceCode")}</div>
-          <div className="mono" style={{ fontSize: 28, letterSpacing: "0.12em", marginTop: 6 }}>
-            {deviceCode}
-          </div>
-        </div>
-      )}
-      <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-        <button type="button" className="btn primary sm" disabled={busy || !installed} onClick={() => void loginWeb()}>
-          <Terminal size={12} style={{ marginRight: 3 }} />
-          {busy ? t("ghCli.loggingIn") : loggedIn ? t("ghCli.relogin") : t("ghCli.login")}
-        </button>
-        {installed && (
-          <button type="button" className="btn ghost sm" onClick={() => void cancelLogin()}>
-            {t("ghCli.cancel")}
-          </button>
-        )}
-        {!installed && (
-          <button type="button" className="btn ghost sm" onClick={() => api.openUrl(GH_CLI_INSTALL_URL)}>
-            <ExternalLink size={12} style={{ marginRight: 3 }} />
-            {t("ghCli.install")}
-          </button>
-        )}
       </div>
     </div>
   );
@@ -1060,7 +920,7 @@ export function AboutUpdateCard() {
     }
   }
 
-  const canAuto = !!result?.available && !!result.selfUpdateSupported;
+  const canAuto = !!result?.available && !!result.selfUpdateSupported && result.systemCompatibility?.compatible !== false;
   const manualUrl = result?.downloadUrl ?? null;
 
   return (
@@ -1112,7 +972,7 @@ export function AboutUpdateCard() {
                 installing,
                 busy,
                 error: err || undefined,
-                note: canAuto ? undefined : t("update.manualOnly"),
+                note: result.systemCompatibility?.message || (canAuto ? undefined : t("update.manualOnly")),
                 onAuto: () => void install(),
                 onManual: () => {
                   if (manualUrl) void api.openUrl(manualUrl);
@@ -1230,6 +1090,7 @@ const SETTING_ANCHOR_TAB: Record<string, SettingsTab> = {
 };
 
 function screenshotHintKey(capability: ScreenCaptureCapability): string {
+  if (capability === "bestEffort") return "settings.screenshotHintBestEffort";
   if (capability === "overlay") return "settings.screenshotHintOverlay";
   if (capability === "unsupported") return "settings.screenshotHintUnsupported";
   return "settings.screenshotHintExclude";
@@ -1238,11 +1099,13 @@ function screenshotHintKey(capability: ScreenCaptureCapability): string {
 export function ScreenshotSetting({
   allow,
   capability,
+  applied,
   busy,
   onToggle,
 }: {
   allow: boolean;
   capability: ScreenCaptureCapability;
+  applied?: boolean | null;
   busy?: boolean;
   onToggle: (next: boolean) => void;
 }) {
@@ -1250,6 +1113,9 @@ export function ScreenshotSetting({
   return (
     <div className="stack" id="setting-allow-screenshots">
       {capability !== "exclude" && <div className="callout warn">{t(screenshotHintKey(capability))}</div>}
+      {capability === "bestEffort" && <div className={applied === false ? "callout warn" : "muted"}>
+        {t(applied === true ? "settings.screenshotAppliedAdvisory" : applied === false ? "settings.screenshotApplyFailed" : "settings.screenshotApplyUnknown")}
+      </div>}
       <div className="field">
         <FieldLabel name={t("settings.screenshotAllow")} tip={t("settings.screenshotAllowTip")} />
         <label className="row" style={{ marginTop: 4, gap: 8 }}>
@@ -1444,7 +1310,8 @@ export function SettingsView() {
   const [maskAccount, setMaskAccount] = useState(getMaskAccountMiddle);
   const [maskAccountKeep, setMaskAccountKeep] = useState(getMaskAccountKeep);
   const [allowScreenshots, setAllowScreenshots] = useState(false);
-  const [screenshotCapability, setScreenshotCapability] = useState<ScreenCaptureCapability>("exclude");
+  const [screenshotCapability, setScreenshotCapability] = useState<ScreenCaptureCapability>("unsupported");
+  const [screenshotApplied, setScreenshotApplied] = useState<boolean | null>(null);
 
   useEffect(() => {
     setGraceDays(String(status?.graceDays ?? 0));
@@ -1459,6 +1326,7 @@ export function SettingsView() {
     api.getScreenCaptureSettings().then((s) => {
       setAllowScreenshots(!!s.allowScreenshots);
       setScreenshotCapability(s.capability);
+      setScreenshotApplied(s.applied ?? null);
     }).catch(() => {});
     api.biometricStatus().then(setBio).catch(() => setBio(null));
   }, []);
@@ -1876,6 +1744,12 @@ export function SettingsView() {
                       {t("settings.bioStale")}
                     </div>
                   )}
+                  {bio?.protection && (
+                    <div className="callout info">
+                      {t(bio.protection.aclVerifiedThisSession ? "settings.bioAclVerified" : "settings.bioAclPending")}
+                      {bio.protection.lastFailure && <div>{t("settings.bioAclRecovery")}</div>}
+                    </div>
+                  )}
                   <div className="field">
                     <FieldLabel name={t("settings.bioEnable")} tip={t("settings.bioEnableTip")} />
                     {bio?.available && !bio.enabled && (
@@ -1988,6 +1862,7 @@ export function SettingsView() {
                 <ScreenshotSetting
                   allow={allowScreenshots}
                   capability={screenshotCapability}
+                  applied={screenshotApplied}
                   busy={busy}
                   onToggle={async (next) => {
                     setBusy(true);
@@ -1996,7 +1871,8 @@ export function SettingsView() {
                       const s = await api.setAllowScreenshots(next);
                       setAllowScreenshots(!!s.allowScreenshots);
                       setScreenshotCapability(s.capability);
-                      setMsg(next ? t("settings.screenshotOn") : t("settings.screenshotOff"));
+                      setScreenshotApplied(s.applied ?? null);
+                      setMsg(s.capability === "bestEffort" ? t("settings.screenshotPreferenceSaved") : next ? t("settings.screenshotOn") : t("settings.screenshotOff"));
                       setChecklistNonce((n) => n + 1);
                     } catch (e) {
                       setErr(errMessage(e));
@@ -2135,6 +2011,9 @@ export function SettingsView() {
           {/* TAB 3: 工作空间与服务 */}
           {activeTab === "workspace" && (
             <>
+              <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event("open-configuration-recovery"))}>
+                {t("settings.configurationRecovery")}
+              </button>
               <Card title={t("settings.wsTitle")}>
                 <div className="stack">
                   <div className="kv" id="setting-workspace-path">

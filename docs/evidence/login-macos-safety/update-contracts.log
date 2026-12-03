@@ -1,0 +1,12 @@
+✔ minimum system version is authenticated and survives serialization (1.5057ms)
+✔ legacy clients cannot accept the new manifest with their old canonical payload (0.3866ms)
+✔ OS policy rejects malformed versions and delimiter injection (0.4306ms)
+✔ preparation invalidates old signatures and platform merges preserve the policy (1.8928ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 513.3095

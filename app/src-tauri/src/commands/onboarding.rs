@@ -34,7 +34,7 @@ fn view(cfg: &crate::app_config::AppConfig) -> View {
         capability: screen_protect::capability(),
         capture_limited: cfg!(target_os = "macos"),
         launch_at_login_supported: autostart::is_supported(),
-        screen_lock_detectable: crate::autolock::workstation_locked().is_some(),
+        screen_lock_detectable: crate::autolock::screen_lock_detection_available(),
         config_error: cfg.load_error.is_some(),
     }
 }
@@ -61,6 +61,9 @@ pub fn onboarding_get(app: AppHandle, state: State<AppState>) -> View {
         let settings = super::screen::ScreenCaptureSettings {
             allow_screenshots: cfg.allow_screenshots,
             capability: screen_protect::capability(),
+            applied: screen_protect::applied(),
+            limitation: screen_protect::limitation(screen_protect::capability())
+                .map(str::to_string),
         };
         let _ = app.emit("screen-capture-changed", settings);
     }

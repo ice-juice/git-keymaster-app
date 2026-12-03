@@ -246,13 +246,13 @@ export function Onboarding({
 
   const pending = !!server.record.pending || server.record.uiPending;
   const disabled = busy || pending || unknown;
-  const captureName = server.capability === "overlay" ? "overlay" : "capture";
+  const captureName = server.capability === "bestEffort" ? "bestEffort" : server.capability === "overlay" ? "overlay" : "capture";
   const captureHint =
     server.capability === "unsupported"
       ? "unsupported"
       : server.capability === "overlay"
         ? "overlayHint"
-        : server.captureLimited
+        : server.captureLimited || server.capability === "bestEffort"
           ? "macLimit"
           : "captureHint";
   const toggle = (
@@ -519,7 +519,7 @@ export function Onboarding({
                 {server.capability === "overlay" && <p className="ob-hint">{tr("overlayLimit")}</p>}
                 {!pending && (
                   <p className="ob-capture-state">
-                    {tr(
+                    {server.capability === "bestEffort" ? tr("bestEffortPreference") : tr(
                       `capture${server.allowScreenshots ? "Off" : "On"}${draft.screenProtection ? "On" : "Off"}`,
                     )}
                   </p>

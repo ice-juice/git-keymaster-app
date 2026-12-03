@@ -1,0 +1,391 @@
+{
+  "baseCommit": "3d73458818dcf46331a6937daf9233d4073774a0",
+  "branch": "fix/login-macos-safety",
+  "note": "Second-round source snapshot after targeted verification and final window startup guard; test scopes are recorded separately in the acceptance report; excludes generated targets and private downloads",
+  "files": [
+    {
+      "path": "app/src-tauri/Cargo.lock",
+      "sha256": "96c0379e8b0b40ac449adccc7e2d9c666a3bf269d27d8d782f6c3f6952d038d9"
+    },
+    {
+      "path": "app/src-tauri/Cargo.toml",
+      "sha256": "c224582d0d5ba2a1bd667111c2eb51ffab709ca2633823c3e4891a689abd09c7"
+    },
+    {
+      "path": "app/src-tauri/en.lproj/InfoPlist.strings",
+      "sha256": "56f76aa736793338e343ae7487b8400e9a78209a7d979ce9ed8a6ee9f87c2f70"
+    },
+    {
+      "path": "app/src-tauri/Info.plist",
+      "sha256": "e7261de49eaff533cafdb893195ae97a7286bac5cd83e7e4ad23f474288759c4"
+    },
+    {
+      "path": "app/src-tauri/src/app_config.rs",
+      "sha256": "287b2d02d25feb62dca45204132ed5aaca725e9b31798f6a7c4e9f0f979374ed"
+    },
+    {
+      "path": "app/src-tauri/src/autolock.rs",
+      "sha256": "8f1ce5064ad5db6c30e6dd90df6185fe8caa53be6d321c6f388e00b2dbe4a21a"
+    },
+    {
+      "path": "app/src-tauri/src/autolock/macos.rs",
+      "sha256": "cf7bf4f86c5a6ca35c0349fd7100fe2fbd48d92222547239b5b54b21ef626d3a"
+    },
+    {
+      "path": "app/src-tauri/src/biometric/apple.rs",
+      "sha256": "35f14926da8bc2ff02dcf6efd5b1914f70794c91328766ecba18a09a1dbe173c"
+    },
+    {
+      "path": "app/src-tauri/src/biometric/mod.rs",
+      "sha256": "0420d717b0c8484c670dea3d4344136d1f5674e4c96ca9ce3c3cf74012378e5b"
+    },
+    {
+      "path": "app/src-tauri/src/biometric/store.rs",
+      "sha256": "86a9cf90b12cda7468c82e08ba764b9db5f3b10fed17f01afd2b7de28649e893"
+    },
+    {
+      "path": "app/src-tauri/src/camera_perm.rs",
+      "sha256": "3e8699267e2ca61a701e42edccf94f97929403dd048d1a9844959ff98de48449"
+    },
+    {
+      "path": "app/src-tauri/src/camera_perm/macos.rs",
+      "sha256": "6b91b53dee3441c32fe44a3787665ebcf96074d3b7252a11a2f06118ceefa21d"
+    },
+    {
+      "path": "app/src-tauri/src/commands/biometric.rs",
+      "sha256": "cefea45e5dd531aaf9828c51af0d843517065416297c286c46181a3d4d91ab8a"
+    },
+    {
+      "path": "app/src-tauri/src/commands/gh_cli.rs",
+      "sha256": "200a064a542e0542e9bcd901f7b958c32f3fc1731b0cd214c10009d0efe4368e"
+    },
+    {
+      "path": "app/src-tauri/src/commands/mod.rs",
+      "sha256": "dece2ae3af0024184ceb037ef5c36e9e96c51556b2fbbd8c2d47586b23028aa5"
+    },
+    {
+      "path": "app/src-tauri/src/commands/onboarding.rs",
+      "sha256": "35cef318d23adc3e7083e57889462cf1f1be468c527bf98209cb66adf31f2482"
+    },
+    {
+      "path": "app/src-tauri/src/commands/screen.rs",
+      "sha256": "7de1ff52b13395a8b6201ac84a73c966f50dd83efe70b1047922ea6819259be5"
+    },
+    {
+      "path": "app/src-tauri/src/commands/sync.rs",
+      "sha256": "c1fe3b576641d23c2a5b9a3d4d8b4480cfa893f53073fa9ec3d075dc737011c1"
+    },
+    {
+      "path": "app/src-tauri/src/commands/totp.rs",
+      "sha256": "c3722a7253eceea735508732ff32246099e75161568aeea4d2d2db131f50fbda"
+    },
+    {
+      "path": "app/src-tauri/src/commands/update.rs",
+      "sha256": "21d6f1b188f414dc4cfb64769b5db81724cf02eb1ba24325e00c4cf508d589f0"
+    },
+    {
+      "path": "app/src-tauri/src/commands/vault.rs",
+      "sha256": "5dfeba94a51bdf15705f152a40a7e2491690c0dd082fda37a53e1bcf614bc0d9"
+    },
+    {
+      "path": "app/src-tauri/src/commands/window.rs",
+      "sha256": "98ee4ca92d9ea45ac66b806ccf6e8f8267da1f8420ac17c90abd352eaad484db"
+    },
+    {
+      "path": "app/src-tauri/src/config_migration/mod.rs",
+      "sha256": "78ec4cf538b7b0d29be8b73ae28a88c5fe61dfa77a6dac36081d11f4fbc8e1fe"
+    },
+    {
+      "path": "app/src-tauri/src/config_migration/tests.rs",
+      "sha256": "c17f0662445dc456f57780a069d97ccad6d083d9dcc66e508db47cfd7ea8ff07"
+    },
+    {
+      "path": "app/src-tauri/src/gh/mod.rs",
+      "sha256": "e0eeedb9129e2ddd4cdc5070a413806b54ecbff2e522acfc91d07536c8636d24"
+    },
+    {
+      "path": "app/src-tauri/src/gh/model.rs",
+      "sha256": "0aed91b1505bfa34b1747f81dfb79f2b51123be1aac0e638e60c4e0193e8a1e3"
+    },
+    {
+      "path": "app/src-tauri/src/gh/process.rs",
+      "sha256": "5b4239283b3ab4f00e39a221dc9f2039ec1b5765d76aab76991c26f46109447a"
+    },
+    {
+      "path": "app/src-tauri/src/identity.rs",
+      "sha256": "32065ae070cfbe1bcaf1dda74d4901c210d00bed4a3ffa6c00d03d2f7f0d8d56"
+    },
+    {
+      "path": "app/src-tauri/src/lib.rs",
+      "sha256": "76e237d77b67cb16268fd2c2d5105395d9b60cb762a622e59e1a81b41b115516"
+    },
+    {
+      "path": "app/src-tauri/src/mobile/update.rs",
+      "sha256": "61079fab7907acc52855a9f3a626a982049293900140bf70b65bb184371cf5b0"
+    },
+    {
+      "path": "app/src-tauri/src/platform/windows.rs",
+      "sha256": "1c278d53574060acd148aacd7aad0d19d01aea301e1c95b48c372d4877642825"
+    },
+    {
+      "path": "app/src-tauri/src/qrscan.rs",
+      "sha256": "8c5f2b09ef023dbd6ccd48195c66d19c9f0689d389932ab25bfe31e95adc37c7"
+    },
+    {
+      "path": "app/src-tauri/src/qrscan/macos.rs",
+      "sha256": "1090441da582d2f008d73e1b98d5d3adbe1b7e52d60b6bd5f3f12ced2fe2c04d"
+    },
+    {
+      "path": "app/src-tauri/src/screen_protect/macos.rs",
+      "sha256": "88b35fc8a71ce745b5599e5ede5e745c64c0a688364f15cdf484b2f56fa5362d"
+    },
+    {
+      "path": "app/src-tauri/src/screen_protect/mod.rs",
+      "sha256": "ff7a82ff8385199630274fde29832da4fd3cc58e84ef76b3b84a19b11f159fbf"
+    },
+    {
+      "path": "app/src-tauri/src/security/mod.rs",
+      "sha256": "13e60d3dfb97777fe4ee9b4177610950ef00964ca5fbe58008a131b3ea85275d"
+    },
+    {
+      "path": "app/src-tauri/src/update/checker.rs",
+      "sha256": "20abbdc203a910d533b9d1514f80ba4c77e451d76f93df4a78084743663b64e1"
+    },
+    {
+      "path": "app/src-tauri/src/update/compatibility.rs",
+      "sha256": "0159eee10872ad24e0b31ee0eb19166b17032837ec6f67f391f5a18c551d0cc7"
+    },
+    {
+      "path": "app/src-tauri/src/update/manifest.rs",
+      "sha256": "86da1de8c7d10b31bf9bf01e90e436758002eca531f3963b717f4e129edfcfb5"
+    },
+    {
+      "path": "app/src-tauri/src/update/mod.rs",
+      "sha256": "117c1d805a415dfe971978a3624c77d83cc9c79998f09a64627eb223ed125978"
+    },
+    {
+      "path": "app/src-tauri/src/vault/mod.rs",
+      "sha256": "9fef66170e5f5beaff054124a60cfcca0546a031ac946b3813a9e777c1cbb362"
+    },
+    {
+      "path": "app/src-tauri/src/workspace_path.rs",
+      "sha256": "93531f3ce15f1f579f0279db919c354718ebdd28eda70cd9f0e240886ad17b8b"
+    },
+    {
+      "path": "app/src-tauri/tauri.conf.json",
+      "sha256": "ecabaa796d119405d2b3532094dae3df4799d631c30f152365d4058e682d3f38"
+    },
+    {
+      "path": "app/src-tauri/zh_CN.lproj/InfoPlist.strings",
+      "sha256": "14616729ad27807bcf3be5623d9faba26105caa36ba87ff9acda3855cdc40bfa"
+    },
+    {
+      "path": "app/src/App.tsx",
+      "sha256": "c403d28d6ff16f26607a6ff3d1d76b79e1b8c5b79d3b7319026bdfba1f2ecdda"
+    },
+    {
+      "path": "app/src/index.css",
+      "sha256": "ca63de3b5abd53424503a0c2143207a7e8134e6eb2e147c3a74f7d7fc3526bdc"
+    },
+    {
+      "path": "app/src/lib/ipc.ts",
+      "sha256": "929d5ef35eebcc471b3d60dd56f4a75be488949ba344da1d203eaf541453bf5f"
+    },
+    {
+      "path": "app/src/locales/en.json",
+      "sha256": "428996d77215de33bb944163918ff36ca1d232cb65a46d8f9ad24d8345aca770"
+    },
+    {
+      "path": "app/src/locales/onboarding.en.json",
+      "sha256": "3b9aa35c0b8ab74fbc56705eef6032717df07ca48a068b80626418f1a01f89fd"
+    },
+    {
+      "path": "app/src/locales/onboarding.zh.json",
+      "sha256": "e898ea7c2f5891bee7b07d1edc33f143ca4978c0995e9cc61b377cbd8c41976c"
+    },
+    {
+      "path": "app/src/locales/zh.json",
+      "sha256": "b475bd4ed40eecec2a246d558eadabfedb0dac8b3fd0fa500ab840ffa732bc1a"
+    },
+    {
+      "path": "app/src/main.tsx",
+      "sha256": "912b1b1a8a4e9d789e7f3c36afffd683f373263070d5803917017c0b3a304519"
+    },
+    {
+      "path": "app/src/pages/Init.shared.tsx",
+      "sha256": "e1883ad9229e8e7b0dcb37760a09c1c6f79fe9c442cb597ee8f453fcfd77a6d1"
+    },
+    {
+      "path": "app/src/pages/Onboarding.tsx",
+      "sha256": "66d72b32d70f3de38d2f6244fce9d7f5066e3fc1274a7748d3b6fbd7ef03a4fb"
+    },
+    {
+      "path": "app/src/pages/Settings.mobile.tsx",
+      "sha256": "8cfce7c012c27af24cb25552cbc499131b65468e6211a34941945fe2418e4bfa"
+    },
+    {
+      "path": "app/src/pages/Settings.shared.tsx",
+      "sha256": "b0a713c074899221c3a611a7b7d3700a4964e080eaa41b09de47122e9e7a3333"
+    },
+    {
+      "path": "app/src/pages/Totp.shared.tsx",
+      "sha256": "2d6386ad3a81c437f5b596d3921fee7a3aa338c3471e0fe371207a9b93538e85"
+    },
+    {
+      "path": "app/src/shared/ghLogin.test.ts",
+      "sha256": "334db4d058d8ed2263e5d871dfebbdfd6f372acdc8f56ea50e6035b99b3434aa"
+    },
+    {
+      "path": "app/src/shared/ghLogin.ts",
+      "sha256": "3d1607b8f8dc01beb144326b1a12f030bcf82bede2b1159fe7190d78c8aa53ab"
+    },
+    {
+      "path": "app/src/shared/hooks/useInitModel.ts",
+      "sha256": "4f09cd669a503db52c9b37c3a27117742b321c47955b9ab24dd9588454816e22"
+    },
+    {
+      "path": "app/src/shared/hooks/useScreenCaptureGuard.ts",
+      "sha256": "e25e4dad306bb546fc4fc33c2cea2472decebccf2dc634597b2d25ce4a910c80"
+    },
+    {
+      "path": "app/src/shared/hooks/useSettingsModel.ts",
+      "sha256": "9355e41c504435db2a6ba8ae5569c5b2b64cc6b2bdbe24c538099bedfefaf1b1"
+    },
+    {
+      "path": "app/src/shared/hooks/useTotpModel.ts",
+      "sha256": "3b949b450a2dece2516468a7bf53b9702d51d8326454176b30385d9e7bf53f76"
+    },
+    {
+      "path": "app/src/shared/onboarding.ts",
+      "sha256": "3fd078326cea230a0ce236d824d3f3ff125c55056ee093c96ae88439e2b23b2a"
+    },
+    {
+      "path": "app/src/shared/recoverySession.test.ts",
+      "sha256": "0bad54f04510b8edf4595fb22d520ed96a2841d74675084083e86a6b2c6c296b"
+    },
+    {
+      "path": "app/src/shared/recoverySession.ts",
+      "sha256": "f35c78ca8cb39952d737366efb94586954df840c65533852580e9b8fdfb5f456"
+    },
+    {
+      "path": "app/src/shared/securityGate.test.ts",
+      "sha256": "911a75c84193f916b89f1d61ddc40ff7df2daa52da98929ac6f2b6c019e23e48"
+    },
+    {
+      "path": "app/src/shared/securityGate.ts",
+      "sha256": "f59ad3ce8505cabebd8a4481d926c7aa83f734e7b9e45d46d5730ff59d66c4b4"
+    },
+    {
+      "path": "app/src/store.ts",
+      "sha256": "ea61c6dea88ce21954884430aafdd08f81d1a75c7d6053fef17f8fc3d3c2400f"
+    },
+    {
+      "path": "app/src/ui/ConfigMigrationDialog.tsx",
+      "sha256": "c9dd8c13e6b46be96350a339cc556f2275fe7f18a62e66023765427038d56dda"
+    },
+    {
+      "path": "app/src/ui/GhCliSettings.tsx",
+      "sha256": "ec4da2d82cd01061c3429850f3b709ae12cb2188a378de16edda7b7f08269086"
+    },
+    {
+      "path": "app/src/ui/loginSafetyHarness.tsx",
+      "sha256": "8f68155610549b5cf7af851cd93d26a68f42f39d13b081cf847e586d5abe365d"
+    },
+    {
+      "path": "app/src/ui/OnboardingBoundary.tsx",
+      "sha256": "648a09ea0784759db2cfb1bb9b83b8967ebd1aab508c835481ebed86b210d45a"
+    },
+    {
+      "path": "app/src/ui/QrScannerDialog.tsx",
+      "sha256": "b6f990479181e6f901f6e9599020a6e209b9048cbc1e88eb10db14ef3747f9b2"
+    },
+    {
+      "path": "app/src/ui/SecurityGateHost.tsx",
+      "sha256": "04c96690f0bf6aae706e031bce393b4f0ccfbf1d9c67557cd59a9f0314a4d4d2"
+    },
+    {
+      "path": "app/src/ui/UpdateToast.tsx",
+      "sha256": "39bd0844bc6245ea2220acbc57de60022d455ef2588f4d45f77f8732c38b5af8"
+    },
+    {
+      "path": "scripts/apple-native-check/Cargo.lock",
+      "sha256": "69da12b4bf023d91333333874868bba05f767869272d52869db5d31527ec8557"
+    },
+    {
+      "path": "scripts/apple-native-check/Cargo.toml",
+      "sha256": "58ff819343be7a4cb5fa7a8fd9e27e6aee8dccb64e654ca1ffebc31c4da44406"
+    },
+    {
+      "path": "scripts/apple-native-check/src/lib.rs",
+      "sha256": "b38edcf32585d39d8acb84c9a59951836c8b12cad4c5acb3735208dce188e5e1"
+    },
+    {
+      "path": "scripts/check-release-invariants.mjs",
+      "sha256": "1343508ba7b90de2306f25426b2c4df6fcf2e43ec65b799df87fbd3135b17eb5"
+    },
+    {
+      "path": "scripts/gh-native-check/Cargo.lock",
+      "sha256": "76fd233749780c8fc5fcef791ff7cb6b37629be00b1009d15a3b23136872c716"
+    },
+    {
+      "path": "scripts/gh-native-check/Cargo.toml",
+      "sha256": "fe3674da14664693fc19e9ce3806f36c2d374ac61955c999e39f172d7f1fe9c3"
+    },
+    {
+      "path": "scripts/gh-native-check/README.md",
+      "sha256": "e4854e4bd631c0e7dc12ceb849a2666197e104fc6f0b618aeafdc0295874c01a"
+    },
+    {
+      "path": "scripts/gh-native-check/src/lib.rs",
+      "sha256": "3b4232bca86bdb38ea7055c029485f924746ae2956b27dc2aadcad64cf38071b"
+    },
+    {
+      "path": "scripts/prepare-lang.mjs",
+      "sha256": "244257612d5ef2bde6edd95566b65ad2a97413ec8f4a0cb403ea995e36fe7e51"
+    },
+    {
+      "path": "scripts/prepare-update-compatibility.mjs",
+      "sha256": "c386cefedc59cc34e630b9a009df20e1460ab24737afcf5bb90eee185e28f44c"
+    },
+    {
+      "path": "scripts/rename-release-assets.mjs",
+      "sha256": "d37e3e9db6893976b3b7a56f72a0cc4fb9c2f671c1f4b1de63ca0b5227c05197"
+    },
+    {
+      "path": "scripts/sign-update-manifest.mjs",
+      "sha256": "9d69bd6824890730bd81dc0e9cdf407b18f5fc23d18f4fdc75d470087dfb7846"
+    },
+    {
+      "path": "scripts/sync-release-assets.mjs",
+      "sha256": "14fe1e702e28aac4801e961a7397b1e5465a80e3794a22367b837a130085c61d"
+    },
+    {
+      "path": "scripts/test-login-macos-safety-ui.cjs",
+      "sha256": "b4e6a11d46102fc52a98f45dee1b99a4a05753f3b46895e274e2bdc3e806117c"
+    },
+    {
+      "path": "scripts/test-update-compatibility.mjs",
+      "sha256": "83c12f836ee9e85ab324f58c9130d21118dbe45017467cdee8441401426741b4"
+    },
+    {
+      "path": "scripts/workspace-path-native-check/Cargo.lock",
+      "sha256": "296583d35f451271196b7e090138a49554d71016ee4ada83ecdc600319eaf93e"
+    },
+    {
+      "path": "scripts/workspace-path-native-check/Cargo.toml",
+      "sha256": "2d7c088284b269c7d8be2cc1dd9326510bbe746f4c5f635fbc9236fdbdac950c"
+    },
+    {
+      "path": "scripts/workspace-path-native-check/README.md",
+      "sha256": "ad74f6469d6ae2a7fbc08270079fe0eb326fad35f90fee0e786aff8867e31fd8"
+    },
+    {
+      "path": "scripts/workspace-path-native-check/src/lib.rs",
+      "sha256": "d8683e5c142120dd3b8e6d26a7b125de28481b6e7725b0815848973ba3c0c79f"
+    },
+    {
+      "path": "scripts/workspace-path-native-check/src/unix_filesystem_tests.rs",
+      "sha256": "6e647f5d0899355ef17945552b783300bc11fb5f20acc041c1116cb074995855"
+    }
+  ]
+}

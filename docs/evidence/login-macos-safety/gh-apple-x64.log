@@ -1,0 +1,3 @@
+Command: cargo check --manifest-path scripts/gh-native-check/Cargo.toml --locked --tests --target x86_64-apple-darwin --target-dir .xiaojiu/gh-native-check-target. Type/ABI check only; no macOS execution.
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s

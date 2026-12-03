@@ -1,0 +1,28 @@
+Environment: WSL kiri / Alpine Linux 3.24.3 / x86_64. Actual app workspace_path.rs via #[path]; only AppError wrapper stubbed. Fixtures: owned UUID directories under a persistent test parent, uid65534 child for permission denial, existing ST_RDONLY ext4 mount with owner-write mode. No iCloud service/TCC/Tauri execution.
+
+
+running 20 tests
+test workspace_path::tests::acknowledgement_binds_normalized_location ... ok
+test workspace_path::tests::ascii_local_path_is_ok ... ok
+test workspace_path::tests::real_icloud_location_is_detected ... ok
+test workspace_path::tests::sync_and_space_combine ... ok
+test workspace_path::tests::empty_is_error ... ok
+test workspace_path::tests::unix_names_are_not_rejected_by_windows_rules ... ok
+test unix_filesystem_tests::readonly_filesystem_is_rejected_even_when_unix_mode_has_owner_write ... ok
+test workspace_path::tests::temporary_destination_is_rejected_even_without_cloud_risk ... ok
+test workspace_path::tests::dangling_link_and_child_are_not_absent_directories ... ok
+test workspace_path::tests::regular_file_cannot_be_a_workspace_or_parent ... ok
+test unix_filesystem_tests::symlink_loop_is_an_error_not_a_missing_local_directory ... ok
+test unix_filesystem_tests::readonly_cloud_parent_cannot_be_bypassed_by_risk_confirmation ... ok
+test unix_filesystem_tests::dangling_symlink_is_not_mistaken_for_an_absent_new_directory ... ok
+test unix_filesystem_tests::temporary_alias_is_rejected_for_new_but_inspect_stays_available_for_recovery ... ok
+test unix_filesystem_tests::existing_regular_file_is_not_a_workspace_directory ... ok
+test unix_filesystem_tests::alias_retargeting_invalidates_cloud_confirmation ... ok
+test unix_filesystem_tests::unix_legal_names_and_significant_trailing_spaces_survive_normalization ... ok
+test unix_filesystem_tests::inaccessible_parent_is_reported_without_initialization_or_path_fallback ... ok
+test workspace_path::tests::write_probe_leaves_no_fixture_and_reports_io_categories ... ok
+test unix_filesystem_tests::real_clouddocs_and_alias_share_confirmation_but_other_destination_does_not ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Exit code: 0

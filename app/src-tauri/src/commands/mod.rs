@@ -249,6 +249,9 @@ pub fn ensure_reveal_authorized(
 }
 
 pub fn ensure_writes_allowed(state: &AppState) -> crate::error::Result<()> {
+    if crate::autolock::security_gate_closed() {
+        return Err(crate::error::AppError::Locked);
+    }
     if state.reset_busy.load(std::sync::atomic::Ordering::SeqCst)
         || state
             .writes_locked

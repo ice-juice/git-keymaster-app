@@ -187,6 +187,7 @@ body {
   pointer-events: none;
 }
 .app-view { flex: 1; min-height: 0; display: flex; background: var(--bg); }
+.security-gate-cover { pointer-events: auto; touch-action: none; }
 .app-view > * { flex: 1; min-width: 0; }
 
 /* ===== 自绘标题栏：横贯窗口顶部，与侧栏/主区无缝融合 ===== */

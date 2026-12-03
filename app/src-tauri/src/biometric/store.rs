@@ -61,11 +61,21 @@ pub fn decode_challenge(s: &str) -> Result<Vec<u8>> {
 }
 
 pub fn load() -> Result<BiometricEnvFile> {
-    let path = file_path();
-    if !path.is_file() {
-        return Err(AppError::NotInitialized);
-    }
-    let raw = std::fs::read_to_string(&path)?;
+    load_at(&file_path())
+}
+
+fn load_at(path: &std::path::Path) -> Result<BiometricEnvFile> {
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            match std::fs::metadata(crate::vault::previous_path(&path)) {
+                Ok(_) => return Err(AppError::Invalid("生物识别登记文件缺失，已保留旧副本；请先使用访问密码或恢复密钥解锁并检查登记状态。".into())),
+                Err(previous) if previous.kind() == std::io::ErrorKind::NotFound => return Err(AppError::NotInitialized),
+                Err(previous) => return Err(previous.into()),
+            }
+        }
+        Err(error) => return Err(error.into()),
+    };
     let file: BiometricEnvFile = serde_json::from_str(&raw)?;
     if file.version != VERSION {
         return Err(AppError::Invalid("不支持的指纹信封版本".into()));
@@ -83,6 +93,17 @@ pub fn clear() {
     let _ = std::fs::remove_file(crate::vault::previous_path(&file_path()));
 }
 
+pub fn clear_checked() -> Result<()> {
+    for path in [file_path(), crate::vault::previous_path(&file_path())] {
+        match std::fs::remove_file(path) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
 pub fn binding_matches(file: &BiometricEnvFile, workspace_id: &str) -> bool {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if !file.key_ref.starts_with(super::apple::KEY_PREFIX) {
@@ -91,15 +112,18 @@ pub fn binding_matches(file: &BiometricEnvFile, workspace_id: &str) -> bool {
     file.workspace_id == workspace_id && file.platform == current_platform()
 }
 
-/// 校验工作空间与平台；不匹配则清文件并返回错误。
+/// 校验工作空间与平台；不匹配保留原绑定，避免查询另一个库破坏恢复材料。
 pub fn load_for_workspace(workspace_id: &str) -> Result<BiometricEnvFile> {
-    let file = match load() {
+    load_for_workspace_at(&file_path(), workspace_id)
+}
+
+fn load_for_workspace_at(path: &std::path::Path, workspace_id: &str) -> Result<BiometricEnvFile> {
+    let file = match load_at(path) {
         Ok(f) => f,
         Err(AppError::NotInitialized) => return Err(AppError::BiometricStale),
         Err(e) => return Err(e),
     };
     if !binding_matches(&file, workspace_id) {
-        clear();
         return Err(AppError::BiometricStale);
     }
     Ok(file)
@@ -113,6 +137,39 @@ pub fn is_enrolled_for(workspace_id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::vault::header::Envelope;
+
+    #[test]
+    fn looking_up_another_workspace_preserves_its_envelope() {
+        let dir =
+            std::env::temp_dir().join(format!("gkm-biometric-store-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        let bytes = serde_json::to_vec(&sample("original-workspace")).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(matches!(
+            load_for_workspace_at(&path, "other-workspace"),
+            Err(AppError::BiometricStale)
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert!(load_for_workspace_at(&path, "original-workspace").is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn corrupt_or_inaccessible_envelope_is_not_a_new_registration() {
+        let dir =
+            std::env::temp_dir().join(format!("gkm-biometric-invalid-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        std::fs::write(&path, b"not-json").unwrap();
+        assert!(!matches!(load_at(&path), Err(AppError::NotInitialized)));
+        assert_eq!(std::fs::read(&path).unwrap(), b"not-json");
+        assert!(!matches!(load_at(&dir), Err(AppError::NotInitialized)));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(crate::vault::previous_path(&path), b"old-envelope").unwrap();
+        assert!(!matches!(load_at(&path), Err(AppError::NotInitialized)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn sample(workspace_id: &str) -> BiometricEnvFile {
         BiometricEnvFile {

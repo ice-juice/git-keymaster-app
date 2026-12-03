@@ -5,7 +5,7 @@ import { api, type ScreenCaptureSettings } from "../../lib/ipc";
 
 const DEFAULT: ScreenCaptureSettings = {
   allowScreenshots: false,
-  capability: "exclude",
+  capability: "unsupported",
 };
 
 /** iOS 后台预览遮罩 + 系统截屏提示。其它平台只听后端事件。 */

@@ -118,6 +118,12 @@ pub struct AppConfig {
     pub load_error: Option<String>,
     /// 当前工作空间路径（未初始化时为 None）。
     pub workspace_path: Option<String>,
+    /// Alternative workspaces retained after explicit local configuration recovery.
+    #[serde(default)]
+    pub workspace_history: Vec<crate::config_migration::WorkspaceReference>,
+    /// Source fingerprint receipts; never credentials or timestamps used to select a winner.
+    #[serde(default)]
+    pub configuration_migration_receipts: Vec<String>,
     /// 无操作自动锁定时长（分钟），0 表示永不。
     pub auto_lock_minutes: u32,
     /// 系统休眠/锁屏时立即锁定。
@@ -310,12 +316,7 @@ impl UpdateSource {
                     out.kind = "github".into();
                 }
                 if out.kind == "github"
-                    && out
-                        .repo
-                        .as_deref()
-                        .map(str::trim)
-                        .unwrap_or("")
-                        .is_empty()
+                    && out.repo.as_deref().map(str::trim).unwrap_or("").is_empty()
                 {
                     out.repo = Some(DEFAULT_UPDATE_REPO.into());
                 }
@@ -332,6 +333,8 @@ impl Default for AppConfig {
             onboarding: crate::onboarding::Record::fresh(),
             load_error: None,
             workspace_path: None,
+            workspace_history: Vec::new(),
+            configuration_migration_receipts: Vec::new(),
             auto_lock_minutes: 15,
             lock_on_sleep: true,
             launch_at_login: false,
@@ -377,6 +380,9 @@ fn config_file() -> PathBuf {
 
 impl AppConfig {
     pub fn load() -> Self {
+        if let Some(problem) = crate::config_migration::startup_problem() {
+            return Self::unavailable(problem);
+        }
         crate::identity::migrate_app_data();
         let path = config_file();
         // 写到一半被重启打断时，正本可能不在，上一份还在 `.prev`。
@@ -400,7 +406,9 @@ impl AppConfig {
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if crate::vault::previous_path(&path).exists() {
-                    return Self::unavailable("Could not restore previous local configuration".into());
+                    return Self::unavailable(
+                        "Could not restore previous local configuration".into(),
+                    );
                 }
                 let mut cfg = Self::default();
                 cfg.capture_legacy_secrets();
@@ -424,18 +432,27 @@ impl AppConfig {
     }
 
     pub fn save(&self) -> Result<()> {
+        crate::identity::ensure_persistent_config_base()?;
         if self.onboarding.version != 1 {
-            return Err(crate::error::AppError::Other("Newer local configuration version; file preserved".into()));
+            return Err(crate::error::AppError::Other(
+                "Newer local configuration version; file preserved".into(),
+            ));
         }
         if self.load_error.is_some() {
-            return Err(crate::error::AppError::Other("Local configuration is unreadable; original file preserved".into()));
+            return Err(crate::error::AppError::Other(
+                "Local configuration is unreadable; original file preserved".into(),
+            ));
         }
         atomic_write(&config_file(), self.to_disk_json()?.as_bytes())
     }
 
     fn unavailable(message: String) -> Self {
-        Self { allow_screenshots: false, onboarding: crate::onboarding::Record::legacy(),
-            load_error: Some(message), ..Self::default() }
+        Self {
+            allow_screenshots: false,
+            onboarding: crate::onboarding::Record::legacy(),
+            load_error: Some(message),
+            ..Self::default()
+        }
     }
 
     /// 写盘用的 JSON：已迁走则剥掉密钥；尚未迁走则把待迁明文补回去。
@@ -558,7 +575,10 @@ mod tests {
     fn new_and_legacy_capture_defaults_are_distinct() {
         let fresh = AppConfig::default();
         assert!(fresh.allow_screenshots);
-        assert_eq!(fresh.onboarding.status, crate::onboarding::Status::NotStarted);
+        assert_eq!(
+            fresh.onboarding.status,
+            crate::onboarding::Status::NotStarted
+        );
         let raw = r#"{"workspacePath":null,"autoLockMinutes":15,"lockOnSleep":true}"#;
         let legacy: AppConfig = serde_json::from_str(raw).unwrap();
         assert!(!legacy.allow_screenshots);
@@ -605,10 +625,7 @@ mod tests {
         );
         assert!(cfg.sync_attachments_wifi_only);
         assert!(!cfg.sync_attachments_manual_only);
-        assert!(
-            !cfg.allow_screenshots,
-            "旧配置缺字段时应默认禁止截屏"
-        );
+        assert!(!cfg.allow_screenshots, "旧配置缺字段时应默认禁止截屏");
         assert!(
             !cfg.initial_cloud_sync_done,
             "旧配置缺字段时仍应做一次首启云同步"
@@ -665,10 +682,7 @@ mod tests {
         assert_eq!(clamp_attachment_per_file_limit_mb(50), 50);
         assert_eq!(clamp_attachment_per_file_limit_mb(100), 100);
         assert_eq!(clamp_attachment_per_file_limit_mb(999), 100);
-        assert_eq!(
-            attachment_per_file_limit_bytes(100),
-            100 * 1024 * 1024
-        );
+        assert_eq!(attachment_per_file_limit_bytes(100), 100 * 1024 * 1024);
     }
 
     fn sample_s3(secret: &str) -> crate::sync::s3::S3Config {
@@ -719,12 +733,20 @@ mod tests {
             ..NetworkProxy::default()
         });
         cfg.capture_legacy_secrets();
-        assert!(cfg.cloud_sync.as_ref().unwrap().secret_access_key.is_empty());
+        assert!(cfg
+            .cloud_sync
+            .as_ref()
+            .unwrap()
+            .secret_access_key
+            .is_empty());
         assert!(cfg.network_proxy.as_ref().unwrap().password.is_none());
         assert!(cfg.has_pending_legacy_secrets());
 
         let json = cfg.to_disk_json().unwrap();
-        assert!(json.contains("sk-legacy"), "未迁走前改主题不能把磁盘明文冲掉");
+        assert!(
+            json.contains("sk-legacy"),
+            "未迁走前改主题不能把磁盘明文冲掉"
+        );
         assert!(json.contains("proxy-legacy"));
     }
 

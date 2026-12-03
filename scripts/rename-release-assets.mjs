@@ -108,6 +108,7 @@ export function injectAndroidAarch64(text, tag, version, signature) {
       notes: data.notes || "",
       pub_date: data.pub_date || new Date().toISOString(),
       platforms,
+      ...(data.minimumSystemVersions ? { minimumSystemVersions: data.minimumSystemVersions } : {}),
     },
     null,
     2,
@@ -231,6 +232,9 @@ export function mergeLatestJson(existingText, incomingText) {
       notes: incoming.notes || existing.notes,
       pub_date: incoming.pub_date || existing.pub_date,
       platforms,
+      ...((incoming.minimumSystemVersions || existing.minimumSystemVersions) ? {
+        minimumSystemVersions: { ...existing.minimumSystemVersions, ...incoming.minimumSystemVersions },
+      } : {}),
     },
     null,
     2,

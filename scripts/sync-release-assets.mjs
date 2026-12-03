@@ -278,6 +278,7 @@ export function rebuildDesktopPlatforms(tag, manifestText, names, readSignature)
       notes: data.notes || "",
       pub_date: data.pub_date,
       platforms,
+      ...(data.minimumSystemVersions ? { minimumSystemVersions: data.minimumSystemVersions } : {}),
     },
     null,
     2,

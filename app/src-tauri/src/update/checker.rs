@@ -39,6 +39,23 @@ pub async fn check(
     };
     let wm = crate::update::watermark::load();
     let trust = manifest::accept_manifest(src, &doc, &wm)?;
+    let compatibility = super::compatibility::current(&doc, &platform);
+    if !compatibility.compatible {
+        return Ok(UpdateCheckResult {
+            available: is_newer(&current_version, &doc.version),
+            current_version,
+            latest_version: Some(doc.version.clone()),
+            notes: doc.notes.clone(),
+            pub_date: doc.pub_date.clone(),
+            source: src.clone(),
+            download_url: fallback,
+            platform,
+            self_update_supported: false,
+            sideload_update_supported: false,
+            store_update_supported,
+            system_compatibility: Some(compatibility),
+        });
+    }
     if matches!(trust, manifest::ManifestTrust::Signed) {
         let _ = manifest::record_verified_manifest(trust, &doc.version, false);
     }
@@ -46,7 +63,13 @@ pub async fn check(
 
     match updater.check().await {
         Ok(Some(update)) => {
-            manifest::verify_selected_asset(&doc, &platform, &update.version, &update.download_url, &update.signature)?;
+            manifest::verify_selected_asset(
+                &doc,
+                &platform,
+                &update.version,
+                &update.download_url,
+                &update.signature,
+            )?;
             if !manifest::versions_equal(&update.version, &doc.version) {
                 return Err(AppError::Invalid(
                     "更新插件读到的版本与已验证清单不一致，已拒绝".into(),
@@ -58,6 +81,7 @@ pub async fn check(
                     .ok()
             });
             Ok(UpdateCheckResult {
+                system_compatibility: Some(compatibility),
                 available: newer,
                 current_version,
                 latest_version: Some(update.version),

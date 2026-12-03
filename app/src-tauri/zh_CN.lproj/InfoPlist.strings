@@ -1,4 +1,8 @@
 CFBundleName = "御钥师";
 CFBundleDisplayName = "御钥师";
 NSCameraUsageDescription = "用于扫描 2FA 密钥或云存储配置二维码。";
-NSFaceIDUsageDescription = "用于解锁工作空间并确认查看验证码或账户密码。";
+NSDocumentsFolderUsageDescription = "读取您选择的工作空间，并在文稿中导入或导出加密备份。";
+NSDesktopFolderUsageDescription = "读取您选择的工作空间，并在桌面导入或导出文件。";
+NSDownloadsFolderUsageDescription = "导入您选择的文件、二维码图片或加密备份。";
+NSRemovableVolumesUsageDescription = "访问您选择的外接盘工作空间或加密备份。";
+NSNetworkVolumesUsageDescription = "访问您选择的网络卷工作空间或加密备份。";
