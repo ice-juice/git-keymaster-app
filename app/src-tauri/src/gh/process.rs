@@ -19,6 +19,98 @@ pub(crate) const WAIT_OPTIONS: i32 = 0x1 | 0x4 | 0x01000000;
 #[cfg(unix)]
 pub(crate) type WaitInfo = [u64; 32];
 
+fn process_error(stage: &'static str, error: std::io::Error) -> std::io::Error {
+    // Numeric OS diagnostics only: never include child output, arguments or credentials.
+    log::warn!(
+        "gh process stage={stage} os_error={:?} kind={:?}",
+        error.raw_os_error(),
+        error.kind()
+    );
+    #[cfg(test)]
+    eprintln!(
+        "gh process stage={stage} os_error={:?} kind={:?}",
+        error.raw_os_error(),
+        error.kind()
+    );
+    error
+}
+
+#[cfg(unix)]
+fn peek_child_exited(pid: u32) -> std::io::Result<bool> {
+    let mut info: WaitInfo = [0u64; 32];
+    let result = unsafe { waitid(1, pid, info.as_mut_ptr().cast(), WAIT_OPTIONS) };
+    if result < 0 {
+        let error = std::io::Error::last_os_error();
+        // A SIGCHLD from another concurrent child may interrupt waitid. Nothing
+        // was reaped; the next bounded supervisor iteration will retry.
+        if error.kind() == std::io::ErrorKind::Interrupted {
+            return Ok(false);
+        }
+        return Err(process_error("waitid-peek", error));
+    }
+    Ok(unsafe { *info.as_ptr().cast::<i32>() } != 0)
+}
+
+#[cfg(target_os = "macos")]
+fn darwin_group_has_only_exited_leader(pid: u32) -> std::io::Result<bool> {
+    let mut members = [0i32; 16];
+    // libproc returns a PID count; some syscall failures are translated to 0,
+    // so inspect errno as well instead of treating every empty result as proof.
+    unsafe {
+        *__error() = 0;
+    }
+    let count = unsafe {
+        proc_listpgrppids(
+            pid as i32,
+            members.as_mut_ptr().cast(),
+            std::mem::size_of_val(&members) as i32,
+        )
+    };
+    let errno = unsafe { *__error() };
+    if count < 0 || errno != 0 {
+        return Err(process_error(
+            "darwin-group-members",
+            std::io::Error::from_raw_os_error(errno),
+        ));
+    }
+    Ok(group_snapshot_has_only_leader(pid, count, errno, &members))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn group_snapshot_has_only_leader(pid: u32, count: i32, errno: i32, members: &[i32]) -> bool {
+    // Full buffers are ambiguous and API errors may masquerade as an empty list.
+    if count < 0 || errno != 0 || count as usize >= members.len() {
+        return false;
+    }
+    members[..count as usize]
+        .iter()
+        .all(|member| *member == pid as i32)
+}
+
+#[cfg(unix)]
+fn signal_owned_group(pid: u32, leader_exited: bool) -> std::io::Result<()> {
+    if unsafe { kill(-(pid as i32), 9) } == 0 {
+        return Ok(());
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(3) {
+        return Ok(());
+    } // ESRCH: no group remains
+    #[cfg(target_os = "macos")]
+    if error.raw_os_error() == Some(1)
+        && (leader_exited || peek_child_exited(pid)?)
+        && darwin_group_has_only_exited_leader(pid)?
+    {
+        // Darwin killpg1 filters zombies before counting signal recipients and
+        // returns EPERM for a group containing only our unreaped zombie leader.
+        // waitid(WNOWAIT) still reserves its PID. Do not ignore EPERM when any
+        // other member remains or the leader's exit has not been observed.
+        return Ok(());
+    }
+    let _ = leader_exited;
+    Err(process_error("kill-owned-group", error))
+}
+
 #[derive(Default)]
 struct Bytes {
     data: Vec<u8>,
@@ -163,23 +255,14 @@ impl OwnedProcess {
             // reserved until the owned group is stopped. This avoids signalling a reused PID.
             // siginfo_t is smaller than this aligned buffer on supported macOS/Linux targets.
             // Its first field is si_signo; waitid leaves it zero with WNOHANG and no event.
-            let mut info: WaitInfo = [0u64; 32];
-            let result =
-                unsafe { waitid(1, self.child.id(), info.as_mut_ptr().cast(), WAIT_OPTIONS) };
-            if result < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            let signal = unsafe { *info.as_ptr().cast::<i32>() };
-            if signal == 0 {
+            if !peek_child_exited(self.child.id())? {
                 return Ok(None);
             }
-            if unsafe { kill(-(self.child.id() as i32), 9) } != 0 {
-                let error = std::io::Error::last_os_error();
-                if error.raw_os_error() != Some(3) {
-                    return Err(error);
-                }
-            }
-            let status = self.child.wait()?;
+            signal_owned_group(self.child.id(), true)?;
+            let status = self
+                .child
+                .wait()
+                .map_err(|e| process_error("wait-after-exit", e))?;
             self.reaped = true;
             for reader in self.readers.drain(..) {
                 let _ = reader.join();
@@ -196,14 +279,7 @@ impl OwnedProcess {
         #[cfg(windows)]
         self.job.terminate()?;
         #[cfg(unix)]
-        {
-            if unsafe { kill(-(self.child.id() as i32), 9) } != 0 {
-                let error = std::io::Error::last_os_error();
-                if error.raw_os_error() != Some(3) {
-                    return Err(error);
-                }
-            }
-        }
+        signal_owned_group(self.child.id(), false)?;
         let _ = self.child.kill();
         let until = Instant::now() + Duration::from_secs(5);
         loop {
@@ -248,6 +324,12 @@ extern "C" {
     fn waitid(idtype: i32, id: u32, info: *mut std::ffi::c_void, options: i32) -> i32;
 }
 
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn __error() -> *mut i32;
+    fn proc_listpgrppids(pgrpid: i32, buffer: *mut std::ffi::c_void, buffersize: i32) -> i32;
+}
+
 pub fn run(
     cmd: Command,
     timeout: Duration,
@@ -270,7 +352,10 @@ pub fn run(
                     .finish(status.code().unwrap_or(-1))
                     .map_err(|_| "cleanupFailed")
             }
-            Err(_) => return Err("processWait"),
+            Err(error) => {
+                process_error("supervisor-poll", error);
+                return Err("processWait");
+            }
             _ => {}
         }
         std::thread::sleep(Duration::from_millis(35));
@@ -512,5 +597,82 @@ mod tests {
         assert!(owned.poll().unwrap().is_some());
         assert!(unrelated.poll().unwrap().is_none());
         unrelated.stop().unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn exited_unreaped_leader_can_be_polled_and_keeps_original_exit_status() {
+        let mut child =
+            OwnedProcess::spawn(command("sh", &["-c", "printf done; exit 7"], true)).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !peek_child_exited(child.child.id()).unwrap() {
+            assert!(Instant::now() < until, "fixture did not exit");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        #[cfg(target_os = "macos")]
+        assert!(darwin_group_has_only_exited_leader(child.child.id()).unwrap());
+        let status = child
+            .poll()
+            .unwrap()
+            .expect("WNOWAIT child must remain waitable");
+        assert_eq!(status.code(), Some(7));
+        let captured = child.finish(7).unwrap();
+        assert_eq!(captured.stdout, "done");
+        assert!(child.reaped);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cancellation_after_child_exit_can_reap_without_leaking_an_owned_group() {
+        let mut child = OwnedProcess::spawn(command("sh", &["-c", "exit 0"], true)).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !peek_child_exited(child.child.id()).unwrap() {
+            assert!(Instant::now() < until, "fixture did not exit");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        child.stop().unwrap();
+        assert!(child.reaped);
+        assert_eq!(child.poll().unwrap().unwrap().code(), Some(0));
+    }
+
+    #[test]
+    fn exited_group_exception_requires_complete_successful_member_inventory() {
+        assert!(group_snapshot_has_only_leader(123, 1, 0, &[123, 0, 0]));
+        assert!(group_snapshot_has_only_leader(123, 0, 0, &[0, 0, 0]));
+        assert!(!group_snapshot_has_only_leader(123, 2, 0, &[123, 456, 0]));
+        assert!(!group_snapshot_has_only_leader(123, 1, 0, &[456, 0, 0]));
+        assert!(!group_snapshot_has_only_leader(123, 0, 1, &[0, 0, 0]));
+        assert!(!group_snapshot_has_only_leader(123, 1, 1, &[123, 0, 0]));
+        assert!(!group_snapshot_has_only_leader(123, -1, 0, &[0, 0, 0]));
+        assert!(!group_snapshot_has_only_leader(123, 1, 0, &[123]));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn exited_leader_still_terminates_live_descendant_holding_output_pipe() {
+        let mut child = OwnedProcess::spawn(command(
+            "sh",
+            &["-c", "sleep 20 & printf descendant; exit 3"],
+            true,
+        ))
+        .unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !peek_child_exited(child.child.id()).unwrap() {
+            assert!(Instant::now() < until, "fixture leader did not exit");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        #[cfg(target_os = "macos")]
+        assert!(
+            !darwin_group_has_only_exited_leader(child.child.id()).unwrap(),
+            "live descendant must prevent the zombie-only exception"
+        );
+        let now = Instant::now();
+        let status = child.poll().unwrap().expect("leader must remain waitable");
+        assert_eq!(status.code(), Some(3));
+        assert!(
+            now.elapsed() < Duration::from_secs(5),
+            "descendant retained the output pipe"
+        );
+        assert_eq!(child.finish(3).unwrap().stdout, "descendant");
     }
 }
