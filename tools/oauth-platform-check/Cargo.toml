@@ -20,4 +20,5 @@ apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
 dbus-secret-service-keyring-store = { version = "=1.1.0", features = ["crypto-rust", "vendored"] }
 
 [dev-dependencies]
-uuid = { version = "1", features = ["v4"] }
+# Match the application lockfile while retaining the declared Rust 1.88 floor.
+uuid = { version = "=1.26.0", features = ["v4"] }

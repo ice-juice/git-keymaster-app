@@ -5,13 +5,13 @@
 - 依据：[开发与实现评审](原生GitHub-OAuth开发与实现评审.md)。评审基于 main；已核对相关 OAuth 接入代码与 dev 一致，main 的 gh 设备码修复不作为本专项前置变更。
 - 范围：应用内账号连接、组织查询/导入、公钥上传；gh 独立登录。
 - 用户验收门槛：专项完成并经用户最终验收通过后，才可合入 dev；当前未合并。
-- 配置依赖：用户尚未创建 OAuth App，已提供[创建与配置指引](GitHub-OAuth-App创建与配置指引.md)。真实授权与刷新验收等待专用测试 Client ID。
+- 配置依赖：尚未收到专用测试 OAuth App Client ID，已提供[创建与配置指引](GitHub-OAuth-App创建与配置指引.md)。真实授权与刷新验收等待该标识及 Device Flow 配置。
 
 ## 实现状态
 
 | 批次 | 状态 | 交付与边界 |
 | --- | --- | --- |
-| O0 协议/平台存储验证 | 部分完成 | 固定 OAuth App Device Flow、scope、版本与原生存储后端；真实 GitHub 响应与三平台运行验收待完成 |
+| O0 协议/平台存储验证 | 部分完成 | Windows 原生存储与 Linux 容器 Secret Service 验证通过；真实 GitHub 响应、macOS 原生存储与桌面交互验收待完成 |
 | O1 连接内核与恢复 | 已实现，自动化回归通过 | 会话取消、账号确认、完整凭据对替换、刷新保存重试、索引恢复、断开和清理 |
 | O2 登录界面 | 已实现，模拟回归通过 | 中英文设备码/倒计时、账号确认、配置缺失、失败恢复、绑定和断开 |
 | O3 组织/公钥业务接入 | 已实现，模拟回归通过 | OAuth/PAT 显式选择、组织分页保留手工输入、公钥指纹/标题确认、未知上传结果核对 |
@@ -41,10 +41,12 @@
 | 通用凭据接口 | `keyring-core = 1.1.0` | 生产代码显式实例化后端，无 mock/文件回退 |
 | Windows | `windows-native-keyring-store = 1.1.0`，Local 持久化 | 隔离测试 service 的写入、读回、替换、枚举、删除及 Local 属性断言通过 |
 | macOS | `apple-native-keyring-store = 1.0.3`，`keychain` | 实际生产适配器通过 aarch64-apple-darwin 类型检查；未运行 Keychain/签名升级验收 |
-| Linux | `dbus-secret-service-keyring-store = 1.1.0`，`crypto-rust`、`vendored` | 已接入 Secret Service；尚无可用 Linux 桌面构建/运行证据 |
-| Rust | 最低声明 `1.88` | 本机实际工具链 `1.99.1`；没有据此宣称已在最低工具链运行 |
+| Linux | `dbus-secret-service-keyring-store = 1.1.0`，`crypto-rust`、`vendored` | Debian 12 / GNOME Keyring 42.1 容器内的真实存储、锁定失败、服务重启恢复和 D-Bus 缺失验证通过；完整桌面程序待验收 |
+| Rust | 最低声明 `1.88` | Linux 适配检查实际使用 `1.88.0`；Windows 使用 `1.99.1`，完整应用的最低工具链验收仍未完成 |
 
-跨平台检查入口为 [oauth-platform-check](../tools/oauth-platform-check/README.md)，它通过路径引用实际生产适配器。macOS 的 check 不包含完整 Tauri 包、系统 API 运行、签名、升级或最低 OS 验收。现有 WSL 环境没有 Rust/pkg-config，未安装软件改变该共享环境；Linux 验收继续待补。
+跨平台检查入口为 [oauth-platform-check](../tools/oauth-platform-check/README.md)，它通过路径引用实际生产适配器。macOS 的 check 不包含完整 Tauri 包、系统 API 运行、签名、升级或最低 OS 验收。Linux 验证使用现有 Docker 引擎中的临时容器，依赖安装发生在容器内，没有在共享 WSL 系统安装工具链。
+
+上述四个直接凭据库依赖的 Cargo 元数据均声明 `MIT OR Apache-2.0`。独立检查工具把 UUID 测试依赖从要求 Rust 1.89 的 1.29.3 固定到主应用锁定的 1.26.0，并已用 Rust 1.88.0 实际编译运行。
 
 发布前仍需对照另一专项最终的 macOS 配置根、锁屏/休眠和签名方案联调。当前无 Client ID 的构建不会启用真实原生登录；不得把本记录当作三平台发布批准。
 
@@ -71,7 +73,8 @@
 | 前端 lint | `npm run lint`；新增/修改 OAuth 文件单独检查 | 命令通过；仓库其他文件仍有警告，OAuth 文件定向检查无警告 |
 | OAuth Rust 测试 | `cargo test github_auth --lib --no-fail-fast`；[日志](evidence/native-github-oauth/oauth-unit.log) | 最终版本 30 通过、0 失败、1 项原生交互测试默认跳过 |
 | 全部 Rust 库测试 | `cargo test --lib --no-fail-fast -- --test-threads=2`；[日志](evidence/native-github-oauth/rust-unit.log) | 535 通过、0 失败、2 跳过；包含保险库、恢复、迁移、同步等回归 |
-| Windows 系统凭据库 | `cargo test github_auth::secure_store::tests::native_store_roundtrip_search_delete --lib -- --ignored --exact`；[日志](evidence/native-github-oauth/windows-credential-store.log) | 显式执行 1 通过；包含真实后端 Local 属性断言 |
+| Windows 系统凭据库 | `cargo test --locked --manifest-path tools/oauth-platform-check/Cargo.toml --lib secure_store::tests::native_store_roundtrip_search_delete -- --ignored --exact`；[日志](evidence/native-github-oauth/windows-credential-store.log) | 显式执行 1 通过；包含真实后端 Local 属性断言，测试命名空间辅助修改后已复验 |
+| Linux 系统凭据库 | `pwsh -NoProfile -File tools/oauth-platform-check/linux/run.ps1`；[日志](evidence/native-github-oauth/linux-native-store.log)、[输入及清理记录](evidence/native-github-oauth/linux-native-result.json)、[编译日志](evidence/native-github-oauth/linux-adapter-compile.log) | 全新容器内五阶段通过，容器已删除，宿主挂载数为零 |
 | macOS 适配器编译 | `cargo check --manifest-path tools/oauth-platform-check/Cargo.toml --target aarch64-apple-darwin`；[日志](evidence/native-github-oauth/macos-adapter-check.log) | 通过，仅类型检查 |
 | 真实 React 组件浏览器测试 | `node scripts/test-github-oauth-ui.cjs`；[结果](evidence/native-github-oauth/ui-results.json) | 10 场景通过；合成 IPC，中英文，980/390 px |
 | Windows 完整应用调试构建 | Tauri `build --debug --no-bundle`；[日志](evidence/native-github-oauth/windows-build.log)、[候选清单](evidence/native-github-oauth/windows-candidate.json) | 源码 `3c08296` 构建通过，x64 PE；未签名、未打安装包、未启动程序 |
@@ -83,6 +86,8 @@ OAuth 自动化覆盖：明确账号确认后持久化；重连选错账号/取�
 浏览器场景覆盖：中英文连接/取消/确认/断开，Client ID 缺失时禁用，系统保存失败的本地化错误且不切 PAT/gh，恢复后明确绑定与清理确认，待保存连接不能选择，公钥确认/未知结果核对，组织分页保留手工归属。截图已检查窄屏可读性；[公钥页](evidence/native-github-oauth/identity-public-key.png)、[组织导入页](evidence/native-github-oauth/identity-organizations.png)。
 
 公钥确认指纹调整后，前端生产构建、相关文件 lint、全部 10 个界面场景和 30 个 OAuth Rust 测试均通过。浏览器测试检查提交的指纹等于确认窗口所示值；Rust 使用两把不同的真实 Ed25519 公钥，证明指纹不匹配时 GitHub 请求数为零，且不创建公钥操作记录。
+
+Linux 五阶段分别验证原生读写/替换/枚举/删除、独立进程写入、锁定且没有图形解锁提示时安全失败、凭据服务 PID 变化后另一进程读回并删除、D-Bus 缺失时明确报错。凭据库使用非空的合成测试密码，所有条目位于随机测试命名空间。锁定阶段预期出现 GNOME 提示程序无法打开显示设备的日志；这不代表已完成真实桌面的授权弹窗、用户拒绝/同意、整机重启或完整 Linux Tauri 程序验收。新增命名空间辅助只在 `cfg(test)` 中编译，未开放生产环境的任意 service 配置入口。
 
 Windows 调试候选为 `release/native-oauth-qa/git-keymaster-native-oauth-3c08296-debug.exe`，45,976,064 字节，SHA-256 为 `525e60b100c834d4622e73a9afb9d0209e4531939fde8d5cb88a5584d7a77adf`。构建复用了刚验证的前端生产输出，通过临时 Tauri 配置关闭重复前端构建和更新签名产物生成；确切配置及前端入口哈希已写入候选清单。二进制留在本地忽略目录，不提交仓库，也没有安装或运行。该候选未配置 Client ID，不能用于真实 GitHub 登录；得到测试 ID 后须重新构建。原有 `collect_blob_hashes` 未使用导入警告仍存在，构建成功不代表运行验收通过。
 

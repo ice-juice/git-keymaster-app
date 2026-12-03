@@ -1,0 +1,52 @@
+{
+  "passed": true,
+  "containerRemoved": true,
+  "imageDigest": "sha256:38bc5a86d998772d4aec2348656ed21438d20fcdce2795b56ca434cf21430d89",
+  "checks": [
+    "native write/read/replace/search/delete",
+    "separate process write",
+    "locked collection without a graphical prompt fails safely",
+    "service PID changes and credentials survive restart",
+    "missing D-Bus returns storage-unavailable"
+  ],
+  "sources": [
+    {
+      "path": "tools/oauth-platform-check/Cargo.toml",
+      "sha256": "2dbf964032280dc43ff9c9e1997313a5d020a74d5e920996f778670adcea7ffa"
+    },
+    {
+      "path": "tools/oauth-platform-check/Cargo.lock",
+      "sha256": "489f42c8f80f8946ce6788afb2464519f104fe56fb1a663c49e5ca4222490b5b"
+    },
+    {
+      "path": "tools/oauth-platform-check/src/lib.rs",
+      "sha256": "aa958beb65b11367dcb6356bceff9e2234ee5efc34bba39f3b4c900da7a866b8"
+    },
+    {
+      "path": "tools/oauth-platform-check/src/linux_tests.rs",
+      "sha256": "66a2a06a9ead50670fdc2e1f164c8e90e28bcc7eaebd0cd204a45627bb3ba4f7"
+    },
+    {
+      "path": "tools/oauth-platform-check/linux/bootstrap.sh",
+      "sha256": "337e112d02fc1e5ed421b549c4c7b89005acfc8709e7b33341c8697a18069a34"
+    },
+    {
+      "path": "tools/oauth-platform-check/linux/run.sh",
+      "sha256": "4ed0130582c3ecd6b323e10b53418261d4f58358b239372c35559781f5192838"
+    },
+    {
+      "path": "app/src-tauri/src/github_auth/error.rs",
+      "sha256": "c1fe16472dcd7875562ef3cdefb7e50e18fc900c8e080372917585a04bb95e34"
+    },
+    {
+      "path": "app/src-tauri/src/github_auth/secure_store.rs",
+      "sha256": "a7097e737f1e9010d5d8de9be3ab1b4a7b8c402b190eb23306f9c4a77c3e06b3"
+    }
+  ],
+  "imageId": "sha256:c8211ab4ab64eb72091912fa408ac59daaeb56d0ae1a2bf243c08753777c4382",
+  "sourceCommit": "e43823daa947f9b56840a7223f081577c743be47",
+  "sourceTreeDirty": true,
+  "hostMountCount": 0,
+  "containerId": "3664e382462df7030c130dc63322e280f4db10c32d9303984e450db290fdf52d",
+  "completedUtc": "2026-12-03T00:46:54.8577924Z"
+}

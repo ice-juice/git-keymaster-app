@@ -33,6 +33,15 @@ impl Default for NativeStore {
 }
 
 impl NativeStore {
+    #[cfg(test)]
+    pub(crate) fn with_test_namespace(id: &str) -> Self {
+        uuid::Uuid::parse_str(id).expect("native credential tests require a UUID namespace");
+        Self {
+            namespace: format!("{SERVICE}.test.{id}"),
+            ..Self::default()
+        }
+    }
+
     fn backend(&self) -> AuthResult<Arc<CredentialStore>> {
         if let Some(backend) = self.backend.get() {
             return Ok(backend.clone());
@@ -191,11 +200,7 @@ mod tests {
     #[test]
     #[ignore = "requires an interactive OS credential store; run explicitly on each target platform"]
     fn native_store_roundtrip_search_delete() {
-        let namespace = format!("{SERVICE}.test.{}", uuid::Uuid::new_v4());
-        let store = NativeStore {
-            namespace,
-            ..NativeStore::default()
-        };
+        let store = NativeStore::with_test_namespace(&uuid::Uuid::new_v4().to_string());
         let key = uuid::Uuid::new_v4().to_string();
         struct Cleanup<'a>(&'a NativeStore, &'a str);
         impl Drop for Cleanup<'_> {
