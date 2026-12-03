@@ -36,7 +36,7 @@
 
 正式公开与稳定更新仍需补齐[安全验收记录](验收记录-登录可靠性与macOS数据安全.md)及[OAuth实施记录](native-github-oauth-implementation.md)明确列出的真实环境证据：当前macOS两架构完整包、Touch ID/Keychain ACL、签名升级、TCC、锁屏和短休眠首帧、官方gh真实授权；原生OAuth启用还需专用Client ID和真实账号测试。
 
-macOS14以下系统不能安装此候选。旧客户端可能不认识最低系统字段，不能把1.14.0直接设为原仓库稳定Latest来代替[独立支持线过渡](macOS支持线与升级通道过渡.md)。在通道过渡和真实平台验收未成立时，保持1.13.1稳定Latest、1.14.0草稿，不将出包成功描述为正式发布成功。
+macOS14以下系统不能安装此候选。旧客户端可能不认识最低系统字段，不能把1.14.0直接设为原仓库稳定Latest来代替[独立支持线过渡](macOS支持线与升级通道过渡.md)。在通道过渡和真实平台验收未成立时，保持1.13.1稳定Latest；1.14.0仅进入草稿或明确标注的预览发布，不将出包成功描述为满足正式发布条件。
 
 2026-12-03读取GitHub Actions配置元数据确认：仓库有Android与updater签名Secrets，未配置Apple签名/公证Secrets；仓库Variables为空，尚无`GKM_GITHUB_OAUTH_CLIENT_ID`。本轮未读取任何Secret值。现有发布流程无法据此产生满足已定Apple签名身份条件的候选；不得把updater签名当作Developer ID或公证。
 
@@ -54,4 +54,8 @@ Windows MSI修复将英文界面保留为1033，同时把数据库与摘要代�
 
 发布整理仅删除9个与规范名称资产SHA-256完全相同的重复项，并把本次RPM规范化为`Git.Keymaster_1.14.0-1.x86_64.rpm`及对应签名；内容不变。下载指南和重命名脚本同步修正。网页说明与三份清单`notes`保持一致；仅更改说明不会改变签名载荷，已比较规范化载荷逐字节一致并重新验签，未导出私钥或伪造签名。
 
-本次采用预览发布路径，保留稳定Latest为1.13.1；预览版本用于后续验收，不代表已满足本文件前述正式发布门槛。实际公开状态、最终Windows构建来源和资产摘要在构建完成后补记。
+Windows修复[CI运行](https://github.com/ice-juice/git-keymaster-app/actions/runs/47106561298)已成功，来源为应用`676cb5a`和打包overlay `b672f7cdab6b3f55f36956d4c1affe0b055f1d6d`。构建/签名、真实公钥验签、MSI元数据、NSS/MSI类型标记及仅类型标记不同的payload一致性检查全部通过；12:41:40 UTC完成草稿上传，来源JSON随包保留。没有执行安装或真实用户保险库操作。
+
+打包修复推送后的[dev三平台CI](https://github.com/ice-juice/git-keymaster-app/actions/runs/47106561138)与[release同提交CI](https://github.com/ice-juice/git-keymaster-app/actions/runs/47106561113)均成功。原应用代码、依赖和版本文件仍与`676cb5a`相同，新增打包校验和修复后的构建结果分别记录。
+
+本次采用预览发布路径，保留稳定Latest为1.13.1；预览版本用于后续验收，不代表已满足本文件前述正式发布门槛。浏览器作业控制不稳定后，使用限定本版本的CI收尾流程重新生成签名清单、校验原始来源和资产，并仅允许发布为pre-release。实际公开状态及最终资产摘要在收尾成功后补记。
