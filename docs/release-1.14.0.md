@@ -41,3 +41,17 @@ macOS14以下系统不能安装此候选。旧客户端可能不认识最低系�
 2026-12-03读取GitHub Actions配置元数据确认：仓库有Android与updater签名Secrets，未配置Apple签名/公证Secrets；仓库Variables为空，尚无`GKM_GITHUB_OAUTH_CLIENT_ID`。本轮未读取任何Secret值。现有发布流程无法据此产生满足已定Apple签名身份条件的候选；不得把updater签名当作Developer ID或公证。
 
 没有删除其他工作树、改写旧tag、导出凭据或清理用户数据。回滚候选可以停止发布并保留原稳定通道；已有新数据需先加密备份并评估兼容，不通过覆盖旧保险库回退。
+
+## 实际安装包与发布整理
+
+[首次出包工作流](https://github.com/ice-juice/git-keymaster-app/actions/runs/47091636424)于本次执行完成，耗时31分24秒。它基于`676cb5a3d765da8f29cc005e7faa41e1c1379cdf`，也是既有`v1.14.0`标签指向的应用源；`7442903`只追加了文档证据。标签先于文档提交建立，后续不移动或重打标签。
+
+首次出包包含macOS Universal、Linux、Android及Windows NSIS，iOS未签名IPA仅保存为Actions artifact。Windows任务虽然整体显示Success，但`tauri-action`容忍失败，MSI的WiX链接实际失败；因此不能把这一轮记为Windows完整包装通过。新增门禁要求Windows同时存在NSIS与MSI，缺任一格式均失败；已验证缺MSI、缺NSIS、空目录及以`.msi.sig`冒充MSI均被拒绝。
+
+已用应用真实更新验证器和内置公钥验证首次Windows NSIS、macOS更新包及更新清单的minisign签名。macOS包静态检查确认plist最低14.0、Intel/Apple Silicon两个Mach-O切片均以14.0.0为最低目标，证据见[mac-static-verification.json](evidence/release-1.14.0/mac-static-verification.json)。这些检查不等同应用启动、安装、Developer ID、公证或硬件能力验收。
+
+Windows MSI修复将英文界面保留为1033，同时把数据库与摘要代码页设置为936，以容纳中文产品名。最小夹具及实际MSI包装已证明代码页修复有效；但首次尝试从NSIS静态提取的exe带NSS类型标记，不能作为MSI正式产物。该本地MSI不上传、不发布，详见[WiX修复证据](evidence/wix-codepage-repair.md)。改为固定原应用源加明确打包配置overlay，在Windows CI重新构建两种安装器、验证签名和各自类型标记，再覆盖本候选草稿的Windows资产；不会修改其他版本资产。
+
+发布整理仅删除9个与规范名称资产SHA-256完全相同的重复项，并把本次RPM规范化为`Git.Keymaster_1.14.0-1.x86_64.rpm`及对应签名；内容不变。下载指南和重命名脚本同步修正。网页说明与三份清单`notes`保持一致；仅更改说明不会改变签名载荷，已比较规范化载荷逐字节一致并重新验签，未导出私钥或伪造签名。
+
+本次采用预览发布路径，保留稳定Latest为1.13.1；预览版本用于后续验收，不代表已满足本文件前述正式发布门槛。实际公开状态、最终Windows构建来源和资产摘要在构建完成后补记。

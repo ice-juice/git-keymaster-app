@@ -3,10 +3,10 @@
 - **签名文件**：同名 `.sig` 给应用内更新用，一般不用手动下载
 - **Windows（推荐，可在向导里选语言）**：`Git.Keymaster_{{VERSION}}_x64-setup.exe`
 - **Windows MSI**：`Git.Keymaster_{{VERSION}}_x64.msi`（向导不做中英选择，装完后仍可在应用内改语言）
-- **macOS 14+（Intel / Apple Silicon）**：`Git.Keymaster_{{VERSION}}_universal.dmg`；安装到固定应用目录后启动。14以下系统不要安装此支持线的新包，先按[升级与恢复指南](security-fixes/升级与恢复指南.md)备份和迁移数据。
+- **macOS 14+（Intel / Apple Silicon）**：`Git.Keymaster_{{VERSION}}_universal.dmg`；安装到固定应用目录后启动。14以下系统不要安装此支持线的新包，先按[升级与恢复指南](https://github.com/ice-juice/git-keymaster-app/blob/release/docs/security-fixes/升级与恢复指南.md)备份和迁移数据。
 - **macOS 更新包**：`*.app.tar.gz` 仅供应用内自动更新，不必手动下载
 - **Linux 自动更新（推荐）**：`Git.Keymaster_{{VERSION}}_amd64.AppImage`，下载后赋予执行权限
 - **Debian / Ubuntu**：`Git.Keymaster_{{VERSION}}_amd64.deb`
-- **Fedora / RHEL / openSUSE**：`Git.Keymaster_{{VERSION}}_x86_64.rpm`
+- **Fedora / RHEL / openSUSE**：`Git.Keymaster_{{VERSION}}-1.x86_64.rpm`
 - **Linux 包管理器**：用 deb / rpm 安装后请用系统软件包更新；应用内自更新只支持 AppImage
 - **Android（侧载，仅 64 位 ARM 手机）**：`Git.Keymaster_{{VERSION}}_arm64-v8a.apk`。已装正式包时可在设置里检查更新并覆盖安装；也可手动下载 APK。必须用同一把签名钥匙打的新包才能覆盖；手机上的 debug 包（包名带 `.debug`）互不影响

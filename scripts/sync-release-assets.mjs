@@ -356,12 +356,24 @@ function fixPublishedNotes(tag) {
   }
 }
 
+export function assertRequiredBundles(files, platform = process.platform) {
+  if (files.length === 0) {
+    throw new Error("tauri-action produced no installers");
+  }
+  // The Windows release matrix explicitly requests both formats. A successful
+  // NSIS output must not hide tauri-action's tolerated MSI packaging failure.
+  if (platform === "win32") {
+    for (const suffix of ["-setup.exe", ".msi"]) {
+      if (!files.some((file) => file.endsWith(suffix))) {
+        throw new Error(`Windows release is missing required installer: ${suffix}`);
+      }
+    }
+  }
+}
+
 function requireBundles() {
   const files = listInstallerBundles();
-  if (files.length === 0) {
-    console.error("tauri-action produced no installers");
-    process.exit(1);
-  }
+  assertRequiredBundles(files);
   for (const file of files) {
     console.log(`[bundle] ${path.relative(process.cwd(), file)}`);
   }
@@ -639,6 +651,14 @@ function pinLegacyLatest(tag) {
 }
 
 function runSelfTest() {
+  for (const partial of [[], ["app_x64-setup.exe"], ["app_x64.msi"], ["app_x64-setup.exe", "app_x64.msi.sig"]]) {
+    let rejected = false;
+    try { assertRequiredBundles(partial, "win32"); } catch { rejected = true; }
+    if (!rejected) throw new Error("partial Windows packaging must fail the release gate");
+  }
+  assertRequiredBundles(["app_x64-setup.exe", "app_x64.msi"], "win32");
+  assertRequiredBundles(["app.AppImage"], "linux");
+  assertRequiredBundles(["app_universal.dmg"], "darwin");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sync-assets-test-"));
   try {
     const bundle = path.join(tmp, "app/src-tauri/target/release/bundle/nsis");

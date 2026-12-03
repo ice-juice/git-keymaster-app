@@ -180,9 +180,10 @@ export function normalizeInstallerFilename(name) {
   if (stem.startsWith("-") || stem.startsWith("_") || /^\d/.test(stem)) {
     stem = `${BRAND}_${stem.replace(/^[-_]+/, "")}`;
   }
-  stem = stem.replace(/^御钥师[._]?/, `${BRAND}_`);
+  stem = stem.replace(/^御钥师[._-]?/, `${BRAND}_`);
   stem = stem.replace(/^Git\.?Keymaster\.?/i, `${BRAND}_`);
   stem = stem.replace(/_+/g, "_").replace(/_$/g, "");
+  stem = stem.replace(/^Git\.Keymaster_-+(?=\d)/, `${BRAND}_`);
   stem = stem.replace(/_(zh-CN|en-US)$/i, "");
   return `${stem}${suffix}`;
 }
@@ -339,6 +340,8 @@ function runSelfTest() {
     ["Git Keymaster_1.2.0_x64-setup.exe.sig", "Git.Keymaster_1.2.0_x64-setup.exe.sig"],
     ["_1.2.0_amd64.AppImage", "Git.Keymaster_1.2.0_amd64.AppImage"],
     ["-1.2.0-1.x86_64.rpm", "Git.Keymaster_1.2.0-1.x86_64.rpm"],
+    ["御钥师-1.14.0-1.x86_64.rpm", "Git.Keymaster_1.14.0-1.x86_64.rpm"],
+    ["Git.Keymaster_-1.14.0-1.x86_64.rpm.sig", "Git.Keymaster_1.14.0-1.x86_64.rpm.sig"],
     ["Git.Keymaster_1.2.0_amd64.deb", "Git.Keymaster_1.2.0_amd64.deb"],
     ["Git.Keymaster_1.2.0_amd64_en-US.deb", "Git.Keymaster_1.2.0_amd64.deb"],
     ["Git.Keymaster_1.2.0_universal.dmg", "Git.Keymaster_1.2.0_universal.dmg"],
