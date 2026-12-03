@@ -1,0 +1,171 @@
+{
+  "tag": "v1.14.0",
+  "sourceCommit": "676cb5a3d765da8f29cc005e7faa41e1c1379cdf",
+  "windowsOverlayCommit": "b672f7cdab6b3f55f36956d4c1affe0b055f1d6d",
+  "finalizerSha": "8af71175ef8e1e2c08fdad27c8265f393206c481",
+  "runUrl": "https://github.com/ice-juice/git-keymaster-app/actions/runs/47112248141",
+  "originalRun": 47091636424,
+  "repairRun": 47106561298,
+  "repairJob": 144253818055,
+  "checkedAt": "2026-12-03T13:09:21.576Z",
+  "releaseId": 467630222,
+  "stableReleaseId": 466614606,
+  "notesSha256": "4194d608e7bfa087dbcb3e7de25725af4c641588ba0a19f893af7615959307f5",
+  "aliasesByteIdentical": true,
+  "manifestSignatureVerified": true,
+  "minimumSystemVersions": {
+    "darwin": "14.0"
+  },
+  "platformSlots": [
+    {
+      "platform": "android-aarch64",
+      "asset": "Git.Keymaster_1.14.0_arm64-v8a.apk",
+      "url": "https://github.com/ice-juice/git-keymaster-app/releases/download/v1.14.0/Git.Keymaster_1.14.0_arm64-v8a.apk",
+      "sha256": "5dc571e02f420d45ca6ae513db838d587885170181c8fb54dc6614b329392939",
+      "signatureAssetSha256": "7edb3c1365619233a3bac8c046ac58bb4244574b77c9bd61203545595ab3178b",
+      "signatureVerified": true
+    },
+    {
+      "platform": "windows-x86_64",
+      "asset": "Git.Keymaster_1.14.0_x64-setup.exe",
+      "url": "https://github.com/ice-juice/git-keymaster-app/releases/download/v1.14.0/Git.Keymaster_1.14.0_x64-setup.exe",
+      "sha256": "b986a4ba1d5f9956a6881207e3b6eabb3c6a0a1c049f20996905b4291a8099e9",
+      "signatureAssetSha256": "2e386f11dcf87ef169cf01c5b7959c549e8614b20556016de99774eabee46e36",
+      "signatureVerified": true
+    },
+    {
+      "platform": "linux-x86_64",
+      "asset": "Git.Keymaster_1.14.0_amd64.AppImage",
+      "url": "https://github.com/ice-juice/git-keymaster-app/releases/download/v1.14.0/Git.Keymaster_1.14.0_amd64.AppImage",
+      "sha256": "ff23729f16e95c3b49b0a04ec7f728d50fc7192afdcfb0a2b636dcbfe555c0da",
+      "signatureAssetSha256": "fe4ea3aed21dbdb5a76c403c29b6defa04fbdef22f17cabca934bdc398eb275b",
+      "signatureVerified": true
+    },
+    {
+      "platform": "darwin-aarch64",
+      "asset": "Git.Keymaster.app.tar.gz",
+      "url": "https://github.com/ice-juice/git-keymaster-app/releases/download/v1.14.0/Git.Keymaster.app.tar.gz",
+      "sha256": "16903e93c547ef46d7e19245e8cc8a8f289c4cb0ae01a80d2915c7d70e12afd0",
+      "signatureAssetSha256": "0b9bf73b0307a2ae501cd8feba49f2eb71a7c16c6df3813a52feb0cdc2213231",
+      "signatureVerified": true
+    },
+    {
+      "platform": "darwin-x86_64",
+      "asset": "Git.Keymaster.app.tar.gz",
+      "url": "https://github.com/ice-juice/git-keymaster-app/releases/download/v1.14.0/Git.Keymaster.app.tar.gz",
+      "sha256": "16903e93c547ef46d7e19245e8cc8a8f289c4cb0ae01a80d2915c7d70e12afd0",
+      "signatureAssetSha256": "0b9bf73b0307a2ae501cd8feba49f2eb71a7c16c6df3813a52feb0cdc2213231",
+      "signatureVerified": true
+    },
+    {
+      "platform": "darwin-universal",
+      "asset": "Git.Keymaster.app.tar.gz",
+      "url": "https://github.com/ice-juice/git-keymaster-app/releases/download/v1.14.0/Git.Keymaster.app.tar.gz",
+      "sha256": "16903e93c547ef46d7e19245e8cc8a8f289c4cb0ae01a80d2915c7d70e12afd0",
+      "signatureAssetSha256": "0b9bf73b0307a2ae501cd8feba49f2eb71a7c16c6df3813a52feb0cdc2213231",
+      "signatureVerified": true
+    }
+  ],
+  "verifiedInstallerCount": 5,
+  "assets": {
+    "Git.Keymaster_1.14.0_arm64-v8a.apk": {
+      "id": 826855104,
+      "bytes": 33986185,
+      "sha256": "5dc571e02f420d45ca6ae513db838d587885170181c8fb54dc6614b329392939",
+      "updatedAt": "2026-12-03T11:18:40Z"
+    },
+    "Git.Keymaster_1.14.0_arm64-v8a.apk.sig": {
+      "id": 826855103,
+      "bytes": 428,
+      "sha256": "7edb3c1365619233a3bac8c046ac58bb4244574b77c9bd61203545595ab3178b",
+      "updatedAt": "2026-12-03T11:18:36Z"
+    },
+    "Git.Keymaster_1.14.0_x64-setup.exe": {
+      "id": 827142735,
+      "bytes": 8012186,
+      "sha256": "b986a4ba1d5f9956a6881207e3b6eabb3c6a0a1c049f20996905b4291a8099e9",
+      "updatedAt": "2026-12-03T12:41:32Z"
+    },
+    "Git.Keymaster_1.14.0_x64-setup.exe.sig": {
+      "id": 827142910,
+      "bytes": 420,
+      "sha256": "2e386f11dcf87ef169cf01c5b7959c549e8614b20556016de99774eabee46e36",
+      "updatedAt": "2026-12-03T12:41:34Z"
+    },
+    "Git.Keymaster_1.14.0_amd64.AppImage": {
+      "id": 826845823,
+      "bytes": 89422328,
+      "sha256": "ff23729f16e95c3b49b0a04ec7f728d50fc7192afdcfb0a2b636dcbfe555c0da",
+      "updatedAt": "2026-12-03T11:15:51Z"
+    },
+    "Git.Keymaster_1.14.0_amd64.AppImage.sig": {
+      "id": 826845825,
+      "bytes": 424,
+      "sha256": "fe4ea3aed21dbdb5a76c403c29b6defa04fbdef22f17cabca934bdc398eb275b",
+      "updatedAt": "2026-12-03T11:15:47Z"
+    },
+    "Git.Keymaster.app.tar.gz": {
+      "id": 826884995,
+      "bytes": 22829058,
+      "sha256": "16903e93c547ef46d7e19245e8cc8a8f289c4cb0ae01a80d2915c7d70e12afd0",
+      "updatedAt": "2026-12-03T11:27:50Z"
+    },
+    "Git.Keymaster.app.tar.gz.sig": {
+      "id": 826884988,
+      "bytes": 408,
+      "sha256": "0b9bf73b0307a2ae501cd8feba49f2eb71a7c16c6df3813a52feb0cdc2213231",
+      "updatedAt": "2026-12-03T11:27:48Z"
+    },
+    "Git.Keymaster_1.14.0_x64.msi": {
+      "id": 827143055,
+      "bytes": 11272192,
+      "sha256": "886df67978566aa64a5c58b7d855a9b484488f10928b5deaf1b419f81296464b",
+      "updatedAt": "2026-12-03T12:41:36Z"
+    },
+    "Git.Keymaster_1.14.0_x64.msi.sig": {
+      "id": 827143168,
+      "bytes": 420,
+      "sha256": "b59642489a53ec7c0ed1cf7a78b39a76354bf664a54ef8264c5d4b06468aae5a",
+      "updatedAt": "2026-12-03T12:41:38Z"
+    },
+    "windows-v1.14.0-packaging-provenance.json": {
+      "id": 827143305,
+      "bytes": 2703,
+      "sha256": "922f4692350482dc7148d96b08f170529e9fc284a5862709d557348cd36e2540",
+      "updatedAt": "2026-12-03T12:41:40Z"
+    },
+    "latest.json": {
+      "id": 827241941,
+      "bytes": 7549,
+      "sha256": "26e0f7096ca55ee256c7cad9ee047009a46fce5b6936dfbed3e8212d0f5256fc",
+      "updatedAt": "2026-12-03T13:09:09Z"
+    },
+    "latest-zh-CN.json": {
+      "id": 827242038,
+      "bytes": 7549,
+      "sha256": "26e0f7096ca55ee256c7cad9ee047009a46fce5b6936dfbed3e8212d0f5256fc",
+      "updatedAt": "2026-12-03T13:09:11Z"
+    },
+    "latest-en-US.json": {
+      "id": 827242140,
+      "bytes": 7549,
+      "sha256": "26e0f7096ca55ee256c7cad9ee047009a46fce5b6936dfbed3e8212d0f5256fc",
+      "updatedAt": "2026-12-03T13:09:13Z"
+    }
+  },
+  "publication": {
+    "status": "published-preview",
+    "draft": false,
+    "prerelease": true,
+    "stableLatest": "v1.13.1",
+    "publishedAt": "2026-12-03T13:09:34Z",
+    "authenticatedReadVerified": true,
+    "publicReadVerified": true,
+    "publicReadMode": "anonymous-rest",
+    "checkedAt": "2026-12-03T13:09:36.308Z"
+  },
+  "installedOrExecuted": false,
+  "evidenceAttachment": {
+    "status": "final-upload-planned"
+  }
+}

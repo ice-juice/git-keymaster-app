@@ -1,5 +1,7 @@
 # 1.14.0 整合与发布记录
 
+状态：**v1.14.0已于2026-12-03 13:09:34 UTC公开为预览版（Pre-release）；稳定Latest仍为v1.13.1。** [下载发布包](https://github.com/ice-juice/git-keymaster-app/releases/tag/v1.14.0)。全部本地分支已包含于dev并推送，工作树和原始资料保留；macOS正式签名/公证与真机验收、原生OAuth配置及真实授权仍未完成。
+
 日期：2026-12-03。用户明确要求“所有分支合入dev分支，然后更新推送并发布新版本”。本次授权覆盖分支整合、提交、推送和现有发布流程；此前专项文档的“不得合入/不推送”属于当时阶段记录，不再阻止本次整合。授权不等于真实平台验收已经通过。
 
 ## 整合范围
@@ -58,4 +60,8 @@ Windows修复[CI运行](https://github.com/ice-juice/git-keymaster-app/actions/r
 
 打包修复推送后的[dev三平台CI](https://github.com/ice-juice/git-keymaster-app/actions/runs/47106561138)与[release同提交CI](https://github.com/ice-juice/git-keymaster-app/actions/runs/47106561113)均成功。原应用代码、依赖和版本文件仍与`676cb5a`相同，新增打包校验和修复后的构建结果分别记录。
 
-本次采用预览发布路径，保留稳定Latest为1.13.1；预览版本用于后续验收，不代表已满足本文件前述正式发布门槛。浏览器作业控制不稳定后，使用限定本版本的CI收尾流程重新生成签名清单、校验原始来源和资产，并仅允许发布为pre-release。实际公开状态及最终资产摘要在收尾成功后补记。
+本次采用预览发布路径，保留稳定Latest为1.13.1；预览版本用于后续验收，不代表已满足本文件前述正式发布门槛。限定本版本的[收尾CI](https://github.com/ice-juice/git-keymaster-app/actions/runs/47112248141)已成功，提交为`8af71175ef8e1e2c08fdad27c8265f393206c481`。它核对Windows来源、五个安装/更新包真实签名，重建清单并验证六个平台槽位、macOS14下限、规范下载URL、引用签名与三份别名字节一致，然后发布为pre-release，并通过认证及匿名API回读确认`draft=false`、`prerelease=true`、Latest仍为1.13.1。首次收尾因按tag接口无法定位草稿而在只读前置检查停止；改为gh定位后按Release ID读取，保留全部安全条件，未重试结果不明的发布。
+
+公开附件共20项，含8种安装/更新包：Windows NSIS/MSI、macOS Universal DMG/app.tar.gz、Linux AppImage/deb/rpm及Android ARM64 APK，以及签名、三份清单和两份来源/验收JSON。iOS未签名IPA仍只留Actions artifact。最终来源及哈希见[Windows打包来源](evidence/release-1.14.0/windows-v1.14.0-packaging-provenance.json)与[发布验收记录](evidence/release-1.14.0/finalize-v1.14.0-preview-verification.json)。
+
+发布后又通过无认证公开地址下载清单与Windows NSIS，核对GitHub记录中的SHA-256、三份清单逐字节一致、notes与仓库源一致，并用应用真实公钥验证清单和NSIS签名。最终清单SHA-256为`26e0f7096ca55ee256c7cad9ee047009a46fce5b6936dfbed3e8212d0f5256fc`，NSIS为`b986a4ba1d5f9956a6881207e3b6eabb3c6a0a1c049f20996905b4291a8099e9`。公开发布页显示Pre-release，公开`/releases/latest`仍重定向到v1.13.1；这些交付检查不替代安装及真实账号/硬件验收。

@@ -1,0 +1,72 @@
+{
+  "tag": "v1.14.0",
+  "runUrl": "https://github.com/ice-juice/git-keymaster-app/actions/runs/47106561298",
+  "overlayFiles": [
+    {
+      "path": "app/src-tauri/tauri.conf.json",
+      "preparedSha256": "e99f1b9279c5bb4406c461ece3ef907f55008655f7817f302d7b56c0fd499d56",
+      "overlaySha256": "20fa63f961e3864ee6b7009bea052b3d7853655ef860812d12ba848114470a93"
+    },
+    {
+      "path": "app/src-tauri/windows/wix-en-us.wxl",
+      "preparedSha256": "5176f23b4af00402d98605419a7519e2e82447324a4aaa073b898b953c759a90",
+      "overlaySha256": "5176f23b4af00402d98605419a7519e2e82447324a4aaa073b898b953c759a90"
+    },
+    {
+      "path": "scripts/prepare-lang.mjs",
+      "preparedSha256": "9c52e45debbf6fe5c52a470432dfb09caecf8cc30be01299a8c037bb4fea444e",
+      "overlaySha256": "9c52e45debbf6fe5c52a470432dfb09caecf8cc30be01299a8c037bb4fea444e"
+    },
+    {
+      "path": "scripts/check-release-invariants.mjs",
+      "preparedSha256": "8dbd651e4929d8469fbc2098481661d4f562e5c0ab71ec0f4d9705e783f8ce81",
+      "overlaySha256": "8dbd651e4929d8469fbc2098481661d4f562e5c0ab71ec0f4d9705e783f8ce81"
+    }
+  ],
+  "sourceCommit": "676cb5a3d765da8f29cc005e7faa41e1c1379cdf",
+  "installedOrExecuted": false,
+  "msi": {
+    "language": 1033,
+    "productName": "御钥师",
+    "codepage": 936,
+    "summaryCodepage": 936
+  },
+  "oauthClientId": "",
+  "assets": [
+    {
+      "name": "Git.Keymaster_1.14.0_x64-setup.exe",
+      "sha256": "b986a4ba1d5f9956a6881207e3b6eabb3c6a0a1c049f20996905b4291a8099e9",
+      "bytes": 8012186
+    },
+    {
+      "name": "Git.Keymaster_1.14.0_x64-setup.exe.sig",
+      "sha256": "2e386f11dcf87ef169cf01c5b7959c549e8614b20556016de99774eabee46e36",
+      "bytes": 420
+    },
+    {
+      "name": "Git.Keymaster_1.14.0_x64.msi",
+      "sha256": "886df67978566aa64a5c58b7d855a9b484488f10928b5deaf1b419f81296464b",
+      "bytes": 11272192
+    },
+    {
+      "name": "Git.Keymaster_1.14.0_x64.msi.sig",
+      "sha256": "b59642489a53ec7c0ed1cf7a78b39a76354bf664a54ef8264c5d4b06468aae5a",
+      "bytes": 420
+    }
+  ],
+  "packagingOverlayCommit": "b672f7cdab6b3f55f36956d4c1affe0b055f1d6d",
+  "payloads": {
+    "nsis": {
+      "bundleType": "NSS",
+      "bytes": 31353344,
+      "sha256": "51ca6a5076ddc4a42557b07c5df52bdacb540d281a3432de5270c3534c584412",
+      "normalizedSha256": "1b65cf7a04650b2e3913558f78c0d86fb1fc7775eb360c6b77105e6be3fa718d"
+    },
+    "msi": {
+      "bundleType": "MSI",
+      "bytes": 31353344,
+      "sha256": "21aa007035bef10df0b4d7bd22474c3f6ff00f45b216cf5786b6017c161a16e6",
+      "normalizedSha256": "1b65cf7a04650b2e3913558f78c0d86fb1fc7775eb360c6b77105e6be3fa718d"
+    }
+  }
+}
