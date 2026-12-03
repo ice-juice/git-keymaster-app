@@ -1,4 +1,5 @@
 # One-off finalization of the existing draft. No rebuild, tag rewrite or stable promotion.
+# Resolve authenticated drafts through gh release view, then validate and read the API release ID.
 name: Finalize v1.14.0 preview only
 
 on:

@@ -50,6 +50,27 @@ function run(command, args, options = {}) {
 }
 const api = endpoint => JSON.parse(run("gh", ["api", `repos/${REPO}/${endpoint}`]));
 
+export function releaseEndpointFromApiUrl(apiUrl) {
+  const prefix = `https://api.github.com/repos/${REPO}/releases/`;
+  assert.equal(typeof apiUrl, "string", "Release API URL is missing");
+  assert(apiUrl.startsWith(prefix), "Release API URL must belong to the fixed repository");
+  const id = apiUrl.slice(prefix.length);
+  assert.match(id, /^[1-9]\d*$/, "Release API URL must end with a numeric release ID only");
+  assert(Number.isSafeInteger(Number(id)), "Release ID is out of range");
+  return `releases/${id}`;
+}
+
+function releaseForFixedTag() {
+  // The REST by-tag endpoint can return 404 for an authenticated draft. gh view
+  // resolves drafts; validate its API URL before using the full REST by-ID record.
+  const locator = JSON.parse(run("gh", ["release", "view", TAG, "--repo", REPO, "--json", "apiUrl"]));
+  const endpoint = releaseEndpointFromApiUrl(locator.apiUrl);
+  const release = api(endpoint);
+  assert.equal(release.id, Number(endpoint.slice("releases/".length)));
+  assert.equal(release.tag_name, TAG, "Resolved release must retain the fixed tag");
+  return release;
+}
+
 export function requireReleaseState(release, latest, published = false) {
   assert.equal(release.tag_name, TAG, "Unexpected release tag");
   assert.equal(release.draft, !published, "Unexpected draft state; do not retry publication blindly");
@@ -102,7 +123,7 @@ function requireCompletedWriters() {
 function guard() {
   requireContext();
   requireCompletedWriters();
-  const release = api(`releases/tags/${TAG}`);
+  const release = releaseForFixedTag();
   const latest = api("releases/latest");
   requireReleaseState(release, latest);
   return { release, latest };
@@ -313,7 +334,7 @@ async function publish() {
   try {
     // The only publication command. Never retry an ambiguous response automatically.
     run("gh", ["release", "edit", TAG, "--repo", REPO, "--draft=false", "--prerelease", "--latest=false", "--notes-file", path.join(OUT, "release-notes.md")]);
-    const release = api(`releases/tags/${TAG}`);
+    const release = releaseForFixedTag();
     const latest = api("releases/latest");
     requireReleaseState(release, latest, true);
     assert.equal(release.id, report.releaseId);
@@ -343,7 +364,7 @@ async function publish() {
         assert.equal(uploaded.sha256, sha256(fs.readFileSync(reportFile)));
         writeJson(path.join(OUT, "evidence-upload.json"), { name: REPORT, status: "uploaded-final-state", ...uploaded });
       } catch (error) {
-        if (!api(`releases/tags/${TAG}`).immutable) throw error;
+        if (!releaseForFixedTag().immutable) throw error;
         report.evidenceAttachment = { status: "prepublication-report-retained", reason: "immutable-release", finalStateInCiArtifact: true };
         writeJson(reportFile, report);
       }

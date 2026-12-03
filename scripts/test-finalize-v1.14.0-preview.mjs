@@ -2,10 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   REPO, TAG, SOURCE, OVERLAY, STABLE, REPAIR_RUN, SLOTS, sha256,
-  requireReleaseState, requireManifest, requireAliases, requireProvenance, fingerprint, normalizeNotes,
+  requireReleaseState, requireManifest, requireAliases, requireProvenance, fingerprint, normalizeNotes, releaseEndpointFromApiUrl,
 } from "./finalize-v1.14.0-preview.mjs";
 
 const notes = "### 修复问题\n- 预览版本\n";
+test("draft locator accepts only the fixed repository API and a numeric release ID", () => {
+  const valid = `https://api.github.com/repos/${REPO}/releases/467630222`;
+  assert.equal(releaseEndpointFromApiUrl(valid), "releases/467630222");
+  for (const value of [
+    undefined, "", valid.replace("api.github.com", "github.com"), valid.replace("https:", "http:"),
+    valid.replace(REPO, "other/repository"), `${valid}?x=1`, `${valid}#fragment`, `${valid}/assets`,
+    valid.replace("467630222", TAG), valid.replace("467630222", "0"),
+    valid.replace("467630222", "9007199254740993"), valid.replace("api.github.com", "api.github.com.evil.invalid"),
+  ]) assert.throws(() => releaseEndpointFromApiUrl(value));
+});
+
 const sig = name => `synthetic-signature:${name}`;
 const manifest = () => ({
   version: "1.14.0", notes, minimumSystemVersions: { darwin: "14.0" }, manifestSignature: "synthetic-manifest-signature",
