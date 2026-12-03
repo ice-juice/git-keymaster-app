@@ -1,0 +1,32 @@
+{
+  "sourceCommit": "676cb5a3d765da8f29cc005e7faa41e1c1379cdf",
+  "version": "1.14.0",
+  "platform": "Windows x64",
+  "frontend": {
+    "build": "passed",
+    "unitPassed": 195,
+    "lintErrors": 0,
+    "lintWarnings": 201,
+    "safetyUi": 10,
+    "oauthUi": 10,
+    "copyUi": 26,
+    "onboardingUi": 14,
+    "onboardingLayouts": 7,
+    "lockerUi": 16,
+    "syncViewports": 2
+  },
+  "updateContractsPassed": 6,
+  "linuxGhHarnessPassed": 21,
+  "windowsLocalFull": "cancelled during compilation after the same-source GitHub Windows CI passed; not a local pass",
+  "scope": "Synthetic UI/isolated module tests, not real GitHub login or signed macOS runtime",
+  "remoteCi": {
+    "platforms": [
+      "windows-latest",
+      "ubuntu-22.04",
+      "macos-latest"
+    ],
+    "status": "success",
+    "url": "https://github.com/ice-juice/git-keymaster-app/actions/runs/47089561446",
+    "sourceCommit": "676cb5a3d765da8f29cc005e7faa41e1c1379cdf"
+  }
+}

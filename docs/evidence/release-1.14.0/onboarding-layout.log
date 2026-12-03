@@ -1,0 +1,5 @@
+TypeError: Cannot read properties of null (reading 'y')
+    at checkLayout (<项目根目录>\scripts\test-onboarding-layout.cjs:65:10)
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at process.processImmediate (node:internal/timers:541:9)
+    at async <项目根目录>\scripts\test-onboarding-layout.cjs:160:9

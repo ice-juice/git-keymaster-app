@@ -1,0 +1,3 @@
+   Compiling git-keymaster-gh-native-check v0.0.0 (<项目根目录>\scripts\gh-native-check)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.11s
+  Executable unittests src\lib.rs (<本地测试缓存>\x86_64-unknown-linux-musl\debug\deps\git_keymaster_gh_native_check-d67a4d4df419f6c1)

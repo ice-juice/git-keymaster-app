@@ -1,0 +1,4 @@
+    Blocking waiting for file lock on build directory
+    Checking log v0.4.34
+    Checking git-keymaster-gh-native-check v0.0.0 (<项目根目录>\scripts\gh-native-check)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 19s

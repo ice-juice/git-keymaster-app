@@ -1,0 +1,57 @@
+{
+  "kind": "synthetic-ipc-browser",
+  "results": [
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "zh",
+      "width": 980,
+      "pass": true,
+      "ipcCalls": 11
+    },
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "zh",
+      "width": 390,
+      "pass": true,
+      "ipcCalls": 11
+    },
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "en",
+      "width": 980,
+      "pass": true,
+      "ipcCalls": 11
+    },
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "en",
+      "width": 390,
+      "pass": true,
+      "ipcCalls": 11
+    },
+    {
+      "scenario": "missing-client-id-disables-login",
+      "pass": true
+    },
+    {
+      "scenario": "native-save-failure-localized-no-implicit-fallback",
+      "pass": true
+    },
+    {
+      "scenario": "recovery-explicit-binding-and-cleanup-confirmation",
+      "pass": true
+    },
+    {
+      "scenario": "pending-save-blocks-identity-selection-until-verified",
+      "pass": true
+    },
+    {
+      "scenario": "public-key-confirm-and-reconcile",
+      "pass": true
+    },
+    {
+      "scenario": "organization-pages-preserve-manual-input",
+      "pass": true
+    }
+  ]
+}

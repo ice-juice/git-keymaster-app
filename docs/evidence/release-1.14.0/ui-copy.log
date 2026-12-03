@@ -1,0 +1,11 @@
+PAGE settings Cannot read properties of undefined (reading 'join')
+locator.click: Timeout 15000ms exceeded.
+Call log:
+  - waiting for getByRole('button', { name: '关于与更新', exact: true })
+
+    at <项目根目录>\scripts\test-ui-copy.cjs:189:83 {
+  log: [
+    "  - waiting for getByRole('button', { name: '关于与更新', exact: true })"
+  ],
+  name: 'TimeoutError'
+}

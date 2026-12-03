@@ -21,7 +21,14 @@
 本次整合后的验证日志保存在`docs/evidence/release-1.14.0/`。专项历史测试数不当作合并候选通过；本节随实际执行更新。
 
 - 更新清单契约：6项通过，包含CI部分清单的系统策略、版本不一致拒绝及较高系统要求保留。
-- Windows完整Rust、前端构建/单元/界面回归及远端跨平台CI：进行中，尚未记为通过。
+- 前端：195项单元通过，生产构建通过；lint退出0，保留201项warning。
+- 真实React组件与合成IPC：gh/恢复10场景、OAuth10场景、界面文案26组、首次引导14组、引导布局7种尺寸/语言、寄存柜16组、同步冲突980/390两种宽度通过。它们不接触真实保险库、GitHub账号或系统权限。
+- 界面文案脚本第一次使用旧gh DTO夹具导致设置页异常，补齐新版字段后通过；引导布局第一次读取异步切换中的空布局框，增加可见性等待后保留原布局断言并通过。历史失败日志保留，不改写为首轮通过。
+- [首次远端CI](https://github.com/ice-juice/git-keymaster-app/actions/runs/47084297751)，候选`1c998c4`：Windows和Linux通过；macOS完整应用编译成功、Rust588通过/2失败/1忽略。失败为gh进程正常退出的两个用例，均返回`processWait`，正在修复。这个真实macOS编译结果补充了此前仅有类型检查的证据，但不覆盖签名包和硬件能力。
+- 新增主线程与OAuth并发修复`9171e7f`的Windows/Linux CI通过；该轮macOS任务随后被新提交的同分支并发策略取消，不计为通过。
+- 最终代码`676cb5a`的[三平台CI](https://github.com/ice-juice/git-keymaster-app/actions/runs/47089561446)全部通过，耗时9分55秒；覆盖Windows、Ubuntu和macOS完整Rust测试。macOS退出清理只在已确认leader退出、组成员完整枚举成功且无其他成员时接受其特殊EPERM；并保留后台后代清理、枚举失败及错误码诊断回归。
+- 修改后的实际gh模块在WSL运行21项通过，Apple arm64/x86_64类型检查通过；不等同真实官方gh授权。最终变更源码摘要见[evidence/release-1.14.0/source-sha256.json](evidence/release-1.14.0/source-sha256.json)。
+- 本机Windows完整Rust命令在编译期间耗时异常，确认同提交Windows CI成功后主动停止；本机这次命令不记作通过。已完成前端验证见[validation.json](evidence/release-1.14.0/validation.json)。最终文档和证据提交不改变已经通过CI的应用、依赖、脚本与工作流代码。
 
 ## 发布边界
 
@@ -30,5 +37,7 @@
 正式公开与稳定更新仍需补齐[安全验收记录](验收记录-登录可靠性与macOS数据安全.md)及[OAuth实施记录](native-github-oauth-implementation.md)明确列出的真实环境证据：当前macOS两架构完整包、Touch ID/Keychain ACL、签名升级、TCC、锁屏和短休眠首帧、官方gh真实授权；原生OAuth启用还需专用Client ID和真实账号测试。
 
 macOS14以下系统不能安装此候选。旧客户端可能不认识最低系统字段，不能把1.14.0直接设为原仓库稳定Latest来代替[独立支持线过渡](macOS支持线与升级通道过渡.md)。在通道过渡和真实平台验收未成立时，保持1.13.1稳定Latest、1.14.0草稿，不将出包成功描述为正式发布成功。
+
+2026-12-03读取GitHub Actions配置元数据确认：仓库有Android与updater签名Secrets，未配置Apple签名/公证Secrets；仓库Variables为空，尚无`GKM_GITHUB_OAUTH_CLIENT_ID`。本轮未读取任何Secret值。现有发布流程无法据此产生满足已定Apple签名身份条件的候选；不得把updater签名当作Developer ID或公证。
 
 没有删除其他工作树、改写旧tag、导出凭据或清理用户数据。回滚候选可以停止发布并保留原稳定通道；已有新数据需先加密备份并评估兼容，不通过覆盖旧保险库回退。

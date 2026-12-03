@@ -1,0 +1,24 @@
+
+> app@1.14.0 build
+> tsc -b && vite build
+
+vite v8.2.2 building client environment for production...
+transforming...
+✓ 2411 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                      1.05 kB │ gzip:   0.67 kB
+dist/assets/mobile-Dha_DgtM.css     95.62 kB │ gzip:  14.33 kB
+dist/assets/index-dK1MQFEx.css     183.33 kB │ gzip:  34.63 kB
+dist/assets/index-CzhlqkL6.js    2,624.48 kB │ gzip: 814.91 kB
+
+[INEFFECTIVE_DYNAMIC_IMPORT] src/lib/ipc.ts is dynamically imported by src/shared/certgen.ts, src/shared/qrHistory.ts but also statically imported by src/App.tsx, src/lib/agentCache.ts, src/lib/clipboard.ts, src/lib/githubAuth.ts, src/lib/locale.tsx, ..., dynamic import will not move module into another chunk.
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[INEFFECTIVE_DYNAMIC_IMPORT] node_modules/@tauri-apps/plugin-dialog/dist-js/index.js is dynamically imported by src/shared/certgen.ts but also statically imported by src/lib/s3ConfigPick.ts, src/pages/AccountMobileEditor.tsx, src/pages/Accounts.shared.tsx, src/pages/Clone.tsx, src/pages/Repos.tsx, ..., dynamic import will not move module into another chunk.
+
+✓ built in 1.43s

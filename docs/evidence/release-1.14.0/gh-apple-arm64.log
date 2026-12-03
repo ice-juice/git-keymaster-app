@@ -1,0 +1,12 @@
+     Locking 8 packages to highest compatible versions
+ Downgrading js-sys v0.3.107 -> v0.3.95 (available: v0.3.107)
+      Adding log v0.4.34 (available: v0.4.35)
+      Adding once_cell v1.21.4
+      Adding syn v2.0.119
+ Downgrading wasm-bindgen v0.2.130 -> v0.2.118 (available: v0.2.130)
+ Downgrading wasm-bindgen-macro v0.2.130 -> v0.2.118 (available: v0.2.130)
+ Downgrading wasm-bindgen-macro-support v0.2.130 -> v0.2.118 (available: v0.2.130)
+ Downgrading wasm-bindgen-shared v0.2.130 -> v0.2.118 (available: v0.2.130)
+    Checking log v0.4.34
+    Checking git-keymaster-gh-native-check v0.0.0 (<项目根目录>\scripts\gh-native-check)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 27.74s
