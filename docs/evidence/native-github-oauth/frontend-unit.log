@@ -1,0 +1,307 @@
+
+> app@1.13.1 test:unit
+> node --experimental-strip-types --test src/shared/*.test.ts src/shared/qrbeam/*.test.ts src/ui/*.test.ts
+
+▶ primaryAccountTag
+  ✔ uses first non-empty tag (0.6454ms)
+✔ primaryAccountTag (1.7432ms)
+▶ compareAccountsInPlatform
+  ✔ keeps pinned first even with different tags (0.285ms)
+  ✔ clusters the same tag and puts untagged last (19.0953ms)
+✔ compareAccountsInPlatform (19.6893ms)
+▶ collectAccountTags
+  ✔ scopes tags to the current group (0.3197ms)
+✔ collectAccountTags (0.4712ms)
+▶ tagsInAccounts
+  ✔ collects unique tags from one platform list (0.2533ms)
+✔ tagsInAccounts (0.4168ms)
+▶ visibleAccountsForTag
+  ✔ keeps the full list when no tag is selected (0.2703ms)
+  ✔ filters to the selected tag inside one platform (0.6501ms)
+  ✔ drops a stale selected tag (0.1976ms)
+✔ visibleAccountsForTag (1.5401ms)
+▶ toggleAccountTag
+  ✔ adds a new tag and removes an existing one (0.4556ms)
+✔ toggleAccountTag (0.6273ms)
+▶ tagsForPlatform
+  ✔ keeps the account being edited and drops other platforms (0.6274ms)
+  ✔ matches trimmed platform names without caring about case (0.3757ms)
+  ✔ is empty when the platform is blank or not in the vault (0.2963ms)
+  ✔ uses the same family key as platform grouping (0.2986ms)
+  ✔ stays empty when the family key itself is blank (0.1813ms)
+✔ tagsForPlatform (2.1978ms)
+▶ appendAccountTags
+  ✔ commits words and skips blanks or duplicates (0.5273ms)
+✔ appendAccountTags (0.6688ms)
+▶ auto sync period options
+  ✔ keeps the existing preset minutes and label keys (1.2441ms)
+  ✔ select value round-trips each preset, including off and the 30 minute default (0.2981ms)
+✔ auto sync period options (2.6017ms)
+▶ base64Util
+  ✔ utf8 roundtrip (0.8209ms)
+✔ base64Util (1.7385ms)
+▶ certgen
+  ✔ self-signed pem markers (59.3372ms)
+  ✔ ca signs server cert (175.082ms)
+  ✔ pub and pem share one save-dialog request (2.1877ms)
+  ✔ download does not pretend success when no browser or desktop shell is available (0.5583ms)
+✔ certgen (242.076ms)
+✔ third-party github repo offers only github identities (3.0687ms)
+✔ unknown host falls back to every identity (0.5ms)
+✔ a single matching identity is selected and still shown (0.3136ms)
+✔ an existing recommendation is kept and not replaced by the manual list (0.3277ms)
+✔ late responses cannot revive cancelled or superseded attempts (1.5776ms)
+✔ connections from another workspace or OAuth App are never selected implicitly (0.3551ms)
+✔ organization paging preserves manual input and deduplicates across pages (0.555ms)
+▶ md5
+  ✔ RFC 1321 / common vectors (0.9199ms)
+  ✔ encodes UTF-8 before hashing (0.1609ms)
+✔ md5 (2.1181ms)
+▶ sha1Hex
+  ✔ abc vector (9.6657ms)
+✔ sha1Hex (10.1076ms)
+▶ sha256Hex
+  ✔ empty and abc vectors (1.664ms)
+✔ sha256Hex (2.0196ms)
+▶ resolveBuiltinQuery
+  ✔ matches domains and short aliases (0.8882ms)
+  ✔ matches Chinese names (0.1556ms)
+✔ resolveBuiltinQuery (2.0703ms)
+▶ findBuiltinAccount
+  ✔ matches a built-in icon or the official name (0.2214ms)
+✔ findBuiltinAccount (0.396ms)
+▶ platformEntryMode
+  ✔ starts blank accounts on the built-in list (1.0246ms)
+✔ platformEntryMode (1.2351ms)
+▶ filterBuiltinIcons
+  ✔ filters the picker by alias (1.8724ms)
+✔ filterBuiltinIcons (2.1543ms)
+▶ parseIconColor
+  ✔ reads a stored letter color (1.4119ms)
+✔ parseIconColor (3.5174ms)
+▶ colorIconRef
+  ✔ normalizes hex into an icon ref (0.5149ms)
+✔ colorIconRef (0.7808ms)
+▶ isLetterIcon
+  ✔ letter mode is empty or a color ref (0.3174ms)
+✔ isLetterIcon (0.6176ms)
+▶ pickPlatformIcon
+  ✔ prefers an uploaded image over a letter color (0.4261ms)
+✔ pickPlatformIcon (0.783ms)
+▶ platformListIcon
+  ✔ keeps an uploaded image and a stored builtin icon (0.5886ms)
+  ✔ falls back to the preset logo when account icons are empty (0.6412ms)
+  ✔ keeps an explicit letter color and unknown platforms (0.431ms)
+✔ platformListIcon (2.2045ms)
+▶ jsPack
+  ✔ roundtrip (1.1118ms)
+✔ jsPack (2.1886ms)
+▶ classifyKeyUse
+  ✔ git platforms stay on git hosting when the user is git (2.8444ms)
+  ✔ platform other is a server login even on a code host (0.3297ms)
+  ✔ non-git user on a non-code host is a server login (0.4558ms)
+  ✔ non-git user on github.com is not a server login (0.3284ms)
+  ✔ no referencing identity is unattached (0.2655ms)
+  ✔ git and server identities together are multi-purpose (0.3229ms)
+  ✔ user Git is treated as the git user (0.2043ms)
+✔ classifyKeyUse (7.1599ms)
+▶ describeKeyUse
+  ✔ unattached intent is a tag and is included in that use filter (0.6207ms)
+  ✔ an attached key keeps identity groups when its own tag differs (0.2876ms)
+  ✔ attached keys ignore intent and list both tags (0.3925ms)
+✔ describeKeyUse (1.793ms)
+▶ key search
+  ✔ matches name, fingerprint, algorithm, comment, and localized labels (0.3724ms)
+  ✔ english group copy is what the current UI can match (0.2304ms)
+  ✔ group, algorithm, and query stack (0.4424ms)
+✔ key search (1.3151ms)
+▶ openssh public files
+  ✔ comment is the tail of the openssh line (0.2487ms)
+  ✔ pub body keeps the line and one trailing newline (0.5235ms)
+  ✔ rsa download name prefixes only when needed and strips illegal characters (2.7408ms)
+  ✔ save stem matches the rust naming rule (2.7497ms)
+✔ openssh public files (6.6999ms)
+▶ key delete rules
+  ✔ git hosting reference blocks delete (0.4584ms)
+  ✔ confirm names include only non-git identities that use the key (0.3212ms)
+✔ key delete rules (1.0127ms)
+▶ vault status read coalescing
+  ✔ 先发出的锁定结果后返回时，保留后一次的解锁状态 (2.7216ms)
+  ✔ 没有更新的请求时，锁定结果仍然生效 (0.4782ms)
+✔ vault status read coalescing (5.3744ms)
+✔ locker accepts formatted numeric codes but not pasted arbitrary digits (1.8434ms)
+✔ locker rejects a share URL missing its fragment or carrying credentials (0.5309ms)
+✔ locker does not silently coerce invalid rule inputs (1.7647ms)
+✔ ended filter separates expired objects pending cleanup from active entries (0.3576ms)
+▶ clampMaskKeep
+  ✔ defaults and clamps (1.3577ms)
+✔ clampMaskKeep (3.2507ms)
+▶ maskAccountMiddle
+  ✔ returns full text when disabled (0.4617ms)
+  ✔ keeps head and tail when long enough (0.2774ms)
+  ✔ uses custom keep count (0.2423ms)
+  ✔ degrades short strings instead of losing identity (0.2536ms)
+  ✔ handles unicode code points, not UTF-16 units (1.262ms)
+✔ maskAccountMiddle (3.1745ms)
+▶ PDF markdown parser termination
+  ✔ preserves unsupported and unfinished images as text and continues (2.1454ms)
+  ✔ retains supported embedded images (0.2044ms)
+✔ PDF markdown parser termination (3.3925ms)
+✔ old users and explicit skips bypass the guide; incomplete saves do not (0.9707ms)
+✔ recommendation never implies capture protection is already active (0.2222ms)
+✔ unsupported choices are disabled without mutating the persisted draft (0.1412ms)
+✔ recovery uses immutable pending intent, not a different draft (0.1297ms)
+▶ unbiasedInt
+  ✔ stays in range (8.6368ms)
+  ✔ distribution is roughly uniform (38.1124ms)
+✔ unbiasedInt (48.413ms)
+▶ generatePassword
+  ✔ honors length and selected sets (1.3589ms)
+  ✔ never emits characters outside the pool (0.7605ms)
+  ✔ rejects empty charset (0.7132ms)
+✔ generatePassword (3.401ms)
+▶ password root
+  ✔ blank root matches a fully random password (1.2639ms)
+  ✔ keeps the root text and places it at the start, end, or middle (1.2476ms)
+  ✔ keeps spaces around a non-blank root (0.3844ms)
+  ✔ does not truncate a root that fills or exceeds the length (0.4728ms)
+  ✔ random part still follows the selected sets (0.834ms)
+  ✔ too-long hint applies only when the root uses the whole length (0.2699ms)
+✔ password root (5.2164ms)
+▶ qrEncode
+  ✔ encodes text to SVG and data URL (26.8882ms)
+  ✔ accepts UTF-8 payload (2.5875ms)
+✔ qrEncode (31.6076ms)
+▶ qrHistory legacy migration
+  ✔ reads scan and gen lists separately, then clears both (2.1487ms)
+  ✔ normalize drops empty text and duplicate ids (1.5731ms)
+  ✔ broken local storage does not throw (0.3013ms)
+✔ qrHistory legacy migration (6.6914ms)
+▶ qrbeam gif
+  ✔ 帧数至少 1.2×K，且不低于稳定解码量 (0.7899ms)
+  ✔ 二维码约 512 边长，四角是白边 (11.3789ms)
+  ✔ GIF 往返：乱序像素帧仍能还原文件 (306.4822ms)
+  ✔ 帧不够时导入结果为空，不给出半截文件 (43.2143ms)
+✔ qrbeam gif (363.4845ms)
+▶ qrbeam protocol
+  ✔ block <-> frame 往返保留喷泉块字段 (11.1024ms)
+  ✔ 无关二维码与坏帧被过滤 (0.4652ms)
+  ✔ 软上限：50KB 不超，再大一字节才超 (8.4732ms)
+  ✔ 封顶块的度数 2 帧不超过 77 模块，旧的 512 字节块超过 (82.5991ms)
+  ✔ 超过块数上限才拒绝，50KB 仍会按可扫密度发出 (1.3226ms)
+  ✔ 几百字节以上的文件，每一帧都不超过 77 模块，接收端能还原 (5263.029ms)
+  ✔ 大约四成的帧被摄像头丢掉时，预计帧数内仍能组完 (22.5704ms)
+  ✔ 进度 ratio 夹在 0..1 (0.298ms)
+✔ qrbeam protocol (5392.786ms)
+▶ qrbeam receiver
+  ✔ 旧喷泉码的 GKB1 帧仍能重组，不因度数高被丢掉 (10.7045ms)
+  ✔ 往返：编码后重组还原数据与 meta (5.647ms)
+  ✔ 乱序帧仍能重组 (2.2243ms)
+  ✔ 丢掉约 1/3 帧仍能重组 (2.0814ms)
+  ✔ 重复帧不破坏解码 (1.6343ms)
+  ✔ 中文文件名与 MIME 能还原 (0.7804ms)
+  ✔ 无关帧被忽略，不改变进度 (2.6687ms)
+  ✔ 会话切换会重置解码器并收下新文件 (2.3532ms)
+✔ qrbeam receiver (30.4243ms)
+▶ generateRsaPem
+  ✔ exports SPKI / PKCS8 PEM for 2048-bit keys (64.1647ms)
+✔ generateRsaPem (65.6456ms)
+✔ actual asset reader deduplicates only matching in-flight hashes and never caches resolved plaintext (85.1535ms)
+✔ actual pending asset completion cannot return plaintext after lock and re-unlock (24.7288ms)
+✔ zero-grace concurrent images use one dialog and each backend request receives fresh submitted password (16.5228ms)
+✔ cancelled in-flight authentication never uses its password for a new dialog (12.4127ms)
+✔ lock revokes pending plaintext work even after a subsequent unlock (1.6974ms)
+▶ symmetricCrypto roundtrip
+  ✔ aes encrypt/decrypt (15.7788ms)
+  ✔ des encrypt/decrypt (1.9928ms)
+  ✔ 3des encrypt/decrypt (2.223ms)
+  ✔ rc4 encrypt/decrypt (0.382ms)
+  ✔ rabbit encrypt/decrypt (0.6106ms)
+  ✔ wrong key fails aes (3.1677ms)
+✔ symmetricCrypto roundtrip (25.8355ms)
+▶ tagColor
+  ✔ keeps one color for the same tag (2.4983ms)
+  ✔ can separate different tags (0.3646ms)
+✔ tagColor (4.948ms)
+▶ noteTagColor
+  ✔ keeps a soft color for the same note tag (0.4784ms)
+✔ noteTagColor (0.7176ms)
+▶ looksLikeSecretFragment
+  ✔ rejects short mixed-case or uppercase token with a digit (0.8499ms)
+  ✔ keeps short usernames and normal account labels (0.1445ms)
+✔ looksLikeSecretFragment (2.0182ms)
+▶ parseTotpAccountLabel
+  ✔ splits a panel label on the first double hyphen (0.8055ms)
+  ✔ does not treat a secret fragment as a name (0.1478ms)
+✔ parseTotpAccountLabel (2.0173ms)
+▶ totpRowIdentity
+  ✔ ungrouped list keeps the platform name as the title (0.6961ms)
+  ✔ grouped row shows the account, not the platform (19.1536ms)
+  ✔ grouped row splits a double-hyphen label into name and host (0.4257ms)
+  ✔ grouped row prefers the remark when account is a secret fragment (0.3025ms)
+  ✔ grouped row does not repeat the platform when account is only the issuer (0.428ms)
+  ✔ grouped row keeps a real short account and prettifies a dashed remark (0.4628ms)
+  ✔ grouped secret fragment without a remark leaves the title empty (0.2375ms)
+✔ totpRowIdentity (22.5059ms)
+▶ totpRemainSeconds
+  ✔ 剩余秒对齐 Unix epoch 的 30 秒步长 (1.2652ms)
+  ✔ 非法步长退回 30 秒 (0.2265ms)
+✔ totpRemainSeconds (3.3426ms)
+▶ syncTotpLiveCodes
+  ✔ 按真实 Unix 时间重算，而不是从挂载起每拍减 1 (2.3208ms)
+  ✔ 步长边界才要求换码，剩余秒跳回满周期 (0.4993ms)
+✔ syncTotpLiveCodes (3.1925ms)
+▶ adoptGeneratedTotp
+  ✔ 生成调用跨过步长边界时重取，码和剩余秒落在新步长 (0.4873ms)
+✔ adoptGeneratedTotp (0.6832ms)
+▶ msUntilNextUnixSecond
+  ✔ 定时器落在下一个整秒 (0.206ms)
+✔ msUntilNextUnixSecond (0.4231ms)
+▶ appUpdateNotes
+  ✔ drops the download guide and keeps the changelog (1.769ms)
+  ✔ drops an english download heading (0.2989ms)
+  ✔ leaves notes unchanged when there is no download guide (0.2869ms)
+  ✔ returns empty for missing notes or a guide-only body (0.2392ms)
+✔ appUpdateNotes (4.9222ms)
+▶ account image view
+  ✔ 缩放限制在 1 到 4 倍 (0.7936ms)
+  ✔ 适合屏幕时横向甩动切图，放大后只平移 (0.1826ms)
+  ✔ 双击在适合屏幕和 2 倍之间切换 (0.1574ms)
+  ✔ 滚轮纵向缩放，适合屏幕时横向切图，放大后横向改为平移 (0.783ms)
+  ✔ 以光标为锚点缩放，缩回 1 倍时平移归零 (0.219ms)
+  ✔ 捏合按距离比例缩放并限制上限 (0.9971ms)
+  ✔ 平移不超出放大后的画面 (0.1662ms)
+✔ account image view (4.5748ms)
+▶ markdown commands
+  ✔ 行中间切换标题不会劈行 (5.3534ms)
+  ✔ 多行无序列表可开关 (0.8902ms)
+  ✔ 有序列表从 1 编号 (0.2982ms)
+  ✔ 包裹标记可以解开 (0.9164ms)
+  ✔ 链接无选区时光标在括号间，有选区时选中 url (0.3655ms)
+  ✔ 代码块按整行插入，不劈开当前行 (0.4588ms)
+  ✔ 代码块包裹选区 (0.2037ms)
+  ✔ 分隔线单独成行 (0.2543ms)
+  ✔ 表格光标落在第一个单元格 (0.3003ms)
+✔ markdown commands (10.7936ms)
+▶ markdown doc sync
+  ✔ 前后缀对齐只替换中间一段 (0.9031ms)
+  ✔ 整篇不同算作大替换 (0.2168ms)
+  ✔ 重建文档后不能撤销回上一篇 (1.1058ms)
+✔ markdown doc sync (2.5011ms)
+▶ qr scan frame
+  ✔ 取景框按 cover 映射到视频像素，并留出一圈边 (0.9776ms)
+  ✔ 越出画面的取景框会被夹回帧内 (0.2115ms)
+  ✔ 尺寸不够时不给出裁剪 (0.2138ms)
+  ✔ 中央方块落在帧内 (0.1385ms)
+  ✔ 缩小长边，不把小图放大 (1.4994ms)
+  ✔ 重复的检测结果不能挡住后备解码，新文本才算交出去 (0.227ms)
+  ✔ 纯黑画面算抽帧失败，有反差的画面不算 (0.3173ms)
+✔ qr scan frame (4.9765ms)
+ℹ tests 181
+ℹ suites 57
+ℹ pass 181
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5899.0786

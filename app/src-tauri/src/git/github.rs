@@ -80,7 +80,7 @@ struct AddKeyBody<'a> {
     key: &'a str,
 }
 
-/// 上传公钥（`POST /user/keys`，需 `admin:public_key`）。
+/// 上传公钥（`POST /user/keys`，classic PAT / OAuth scope 为 `write:public_key`；删除才需 `admin:public_key`）。
 pub fn upload_public_key(
     token: &str,
     title: &str,

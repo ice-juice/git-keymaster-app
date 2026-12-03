@@ -157,7 +157,7 @@ fn system_security_lock(app: &AppHandle, reason: LockReason) {
     let generation = gate.generation;
     let snapshot = *gate;
     drop(gate);
-    state.session_epoch.fetch_add(1, Ordering::SeqCst);
+    state.advance_session_epoch();
     let _ = app.emit("vault-security-gate", snapshot);
     let app = app.clone();
     std::thread::spawn(move || {

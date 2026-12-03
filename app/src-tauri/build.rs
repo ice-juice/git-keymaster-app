@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=GKM_GITHUB_OAUTH_CLIENT_ID");
     embed_locker_worker();
     tauri_build::build();
 }

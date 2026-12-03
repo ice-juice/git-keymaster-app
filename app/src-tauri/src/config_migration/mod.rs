@@ -988,7 +988,7 @@ impl<'a> StatePause<'a> {
         self.verify()?;
         *recover_lock(&self.state.vault) = None;
         *recover_lock(&self.state.config) = AppConfig::load();
-        self.state.session_epoch.fetch_add(1, Ordering::SeqCst);
+        self.state.advance_session_epoch();
         Ok(())
     }
 }

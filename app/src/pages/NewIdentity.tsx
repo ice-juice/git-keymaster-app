@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,9 +12,13 @@ import {
   type KeyRecord,
 } from "../lib/ipc";
 import { useApp } from "../store";
-import { FieldLabel, InfoTip } from "../ui/common";
+import { ConfirmDialog, FieldLabel, InfoTip } from "../ui/common";
 import { OptionSelect } from "../ui/OptionSelect";
 import { writeClipboard } from "../lib/clipboard";
+import { githubAuth, githubAuthError, type GitHubConnection } from "../lib/githubAuth";
+import { GitHubConnectionsPanel } from "../ui/GitHubConnections";
+import { githubConnectionUsable, mergeOrganizationNames } from "../shared/githubAuthState";
+import { isMobilePlatform } from "../lib/platform";
 
 const DRAFT_KEY = "gam.newIdentity.draft";
 
@@ -38,6 +42,8 @@ function asPatProvider(platform: string): GitProvider | null {
 }
 
 interface Draft {
+  githubSource?: "oauth" | "pat";
+  githubPendingUpload?: { operationId: string; connectionId: string; userId: string; keyId: string; fingerprint: string };
   step: number;
   maxReached: number;
   platform: string;
@@ -152,6 +158,23 @@ export function NewIdentity() {
   const [patConfigured, setPatConfigured] = useState(false);
   const [patInput, setPatInput] = useState("");
   const [patLogin, setPatLogin] = useState("");
+  const [githubSource, setGithubSource] = useState<"oauth" | "pat">(d.githubSource ?? "oauth");
+  const [githubConnection, setGithubConnection] = useState<GitHubConnection | null>(null);
+  const [githubUploadConfirm, setGithubUploadConfirm] = useState<{ connection: GitHubConnection; keyId: string; fingerprint: string; retryAfterOperationId?: string } | null>(null);
+  const githubGeneration = useRef(0);
+  const sourceChosen = useRef(!!d.githubSource);
+  const useGithubOAuth = d.platform === "github" && !isMobilePlatform() && githubSource === "oauth";
+
+  useEffect(() => {
+    githubGeneration.current += 1;
+    setGithubConnection(null); setGithubUploadConfirm(null);
+    return () => { githubGeneration.current += 1; };
+  }, [status?.workspaceId, status?.unlocked]);
+
+  function githubStillCurrent(generation: number, workspaceId: string | null | undefined) {
+    const current = useApp.getState().status;
+    return githubGeneration.current === generation && current?.unlocked && current.workspaceId === workspaceId;
+  }
 
   const set = (p: Partial<Draft>) => {
     setDraft((prev) => {
@@ -170,6 +193,7 @@ export function NewIdentity() {
     }
     const pat = await api.gitPatStatus(provider);
     setPatConfigured(pat.configured);
+    if (platform === "github" && pat.configured && !sourceChosen.current) setGithubSource("pat");
     if (!pat.configured) setPatLogin("");
   }
 
@@ -412,7 +436,24 @@ export function NewIdentity() {
     }
   }
 
-  async function uploadViaPat() {
+  async function uploadViaPat(retryUnknown = false) {
+    if (useGithubOAuth) {
+      const connection = githubConnection;
+      if (!connection || !githubConnectionUsable(connection)) return setErr(t("githubAuth.chooseAccount"));
+      const keyId = d.created?.identity.keyId || d.pendingKeyId || d.keyId;
+      const generation = githubGeneration.current; const workspace = status?.workspaceId;
+      setErr(""); setBusy(true);
+      try {
+        const record = (await api.listKeys()).find((k) => k.id === keyId);
+        if (!githubStillCurrent(generation, workspace)) return;
+        if (!record) throw new Error(t("identity.noPub"));
+        const pending = d.githubPendingUpload;
+        const retryAfterOperationId = retryUnknown && pending?.connectionId === connection.id && pending.keyId === keyId && pending.fingerprint === record.fingerprint ? pending.operationId : undefined;
+        setGithubUploadConfirm({ connection, keyId, fingerprint: record.fingerprint, retryAfterOperationId });
+      } catch (e) { if (githubStillCurrent(generation, workspace)) setErr(githubAuthError(t, e)); }
+      finally { if (githubStillCurrent(generation, workspace)) setBusy(false); }
+      return;
+    }
     const provider = asPatProvider(d.platform);
     if (!provider) return;
     const keyId = d.created?.identity.keyId || d.pendingKeyId || d.keyId;
@@ -430,6 +471,31 @@ export function NewIdentity() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function confirmGithubUpload() {
+    if (!githubUploadConfirm || busy) return;
+    const { connection, keyId, fingerprint, retryAfterOperationId } = githubUploadConfirm;
+    const generation = githubGeneration.current; const workspace = status?.workspaceId;
+    const previous = d.githubPendingUpload;
+    const operationId = !retryAfterOperationId && previous && previous.connectionId === connection.id && previous.userId === connection.user.id && previous.keyId === keyId && previous.fingerprint === fingerprint
+      ? previous.operationId : crypto.randomUUID();
+    set({ githubPendingUpload: { operationId, connectionId: connection.id, userId: connection.user.id, keyId, fingerprint } });
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      const result = await githubAuth.addPublicKey(connection.id, connection.user.id, keyId, fingerprint, d.name.trim() || t("brand.name"), operationId, retryAfterOperationId);
+      if (!githubStillCurrent(generation, workspace)) return;
+      setGithubUploadConfirm(null);
+      if (result.outcome === "unknown") {
+        set({ githubPendingUpload: { operationId: result.operationId, connectionId: connection.id, userId: connection.user.id, keyId, fingerprint } });
+        setMsg(t("githubAuth.uploadUnknown"));
+        if (result.error) setErr(githubAuthError(t, result.error));
+      } else {
+        set({ uploaded: true, githubPendingUpload: undefined });
+        setMsg(t(result.outcome === "created" ? "githubAuth.uploadCreated" : "githubAuth.uploadExists", { login: result.account.login }));
+      }
+    } catch (e) { if (githubStillCurrent(generation, workspace)) setErr(githubAuthError(t, e)); }
+    finally { if (githubStillCurrent(generation, workspace)) setBusy(false); }
   }
 
   async function verify() {
@@ -466,6 +532,31 @@ export function NewIdentity() {
   }
 
   async function importOrgs() {
+    if (useGithubOAuth) {
+      const connection = githubConnection;
+      if (!connection || !githubConnectionUsable(connection)) return setErr(t("githubAuth.chooseAccount"));
+      const generation = githubGeneration.current; const workspace = status?.workspaceId;
+      setErr(""); setMsg(""); setBusy(true);
+      let page: number | null = 1; let count = 0;
+      try {
+        while (page !== null) {
+          const result = await githubAuth.organizations(connection.id, page);
+          if (!githubStillCurrent(generation, workspace)) return;
+          setDraft((current) => {
+            const next = { ...current, ownersText: mergeOrganizationNames(current.ownersText, result.organizations) };
+            saveDraft(next); return next;
+          });
+          count += result.organizations.length; page = result.nextPage;
+        }
+        setMsg(count ? t("identity.orgsImported", { count }) : t("identity.noOrgs"));
+      } catch (e) {
+        if (githubStillCurrent(generation, workspace)) {
+          setErr(githubAuthError(t, e));
+          if (count) setMsg(t("githubAuth.partialOrgs", { count }));
+        }
+      } finally { if (githubStillCurrent(generation, workspace)) setBusy(false); }
+      return;
+    }
     const provider = asPatProvider(d.platform);
     if (!provider) return;
     setErr("");
@@ -745,6 +836,20 @@ export function NewIdentity() {
 
           {d.step === 2 && (
             <div className="stack">
+              {d.platform === "github" && !isMobilePlatform() && <div className="stack">
+                <label className="field-label" htmlFor="github-auth-source">{t("githubAuth.source")}</label>
+                <select id="github-auth-source" className="input" value={githubSource} disabled={busy} onChange={(e) => {
+                  const next = e.target.value as "oauth" | "pat"; sourceChosen.current = true; githubGeneration.current += 1;
+                  setGithubSource(next); setGithubConnection(null); set({ githubSource: next, uploaded: false });
+                }}>
+                  <option value="oauth">{t("githubAuth.nativeSource")}</option>
+                  <option value="pat">{t("githubAuth.patSource")}</option>
+                </select>
+                {useGithubOAuth && <GitHubConnectionsPanel disabled={busy || !!githubUploadConfirm} selectedId={githubConnection?.id} onSelect={(connection) => {
+                  if (connection?.id !== githubConnection?.id) { githubGeneration.current += 1; set({ uploaded: false }); }
+                  setGithubConnection(connection);
+                }} />}
+              </div>}
               <div className="field">
                 <FieldLabel
                   name={t("identity.pubKey")}
@@ -762,12 +867,13 @@ export function NewIdentity() {
                   </button>
                 )}
                 {asPatProvider(d.platform) && (
-                  <button className="btn primary" disabled={busy || d.uploaded || !publicKey || !patConfigured} onClick={uploadViaPat}>
-                    {d.uploaded ? t("identity.uploaded") : t("identity.uploadPat")}
+                  <button className="btn primary" disabled={busy || d.uploaded || !publicKey || (useGithubOAuth ? !githubConnection || !githubConnectionUsable(githubConnection) || !githubConnection.capabilities.uploadPublicKey : !patConfigured)} onClick={() => void uploadViaPat()}>
+                    {d.uploaded ? t("identity.uploaded") : useGithubOAuth ? t(d.githubPendingUpload ? "githubAuth.checkUpload" : "githubAuth.upload") : t("identity.uploadPat")}
                   </button>
                 )}
+                {useGithubOAuth && d.githubPendingUpload && githubConnection?.id === d.githubPendingUpload.connectionId && <button type="button" className="btn ghost" disabled={busy} onClick={() => void uploadViaPat(true)}>{t("githubAuth.retryNewUpload")}</button>}
               </div>
-              {asPatProvider(d.platform) && (
+              {asPatProvider(d.platform) && !useGithubOAuth && (
                 <div className="field">
                   <FieldLabel
                     name={t("identity.pat", { platform: t(`pat.platform.${d.platform}`) })}
@@ -881,14 +987,23 @@ export function NewIdentity() {
               </div>
               {asPatProvider(d.platform) && (
                 <div>
-                  <button className="btn" disabled={busy} onClick={importOrgs}>
-                    {t("identity.importOrgs", { platform: t(`pat.platform.${d.platform}`) })}
+                  {useGithubOAuth && <div className="stack" style={{ marginBottom: 8 }}>
+                    <div className="muted sm">{githubConnection ? t("githubAuth.selectedAccount", { login: githubConnection.user.login }) : t("githubAuth.chooseAccount")}</div>
+                    {!githubConnection && <GitHubConnectionsPanel onSelect={setGithubConnection} />}
+                  </div>}
+                  <button className="btn" disabled={busy || (useGithubOAuth && (!githubConnection || !githubConnection.capabilities.organizations))} onClick={importOrgs}>
+                    {useGithubOAuth ? t("githubAuth.importOrgs") : t("identity.importOrgs", { platform: t(`pat.platform.${d.platform}`) })}
                   </button>
                 </div>
               )}
             </div>
           )}
 
+          {githubUploadConfirm && <ConfirmDialog title={t("githubAuth.uploadTitle")}
+            message={t("githubAuth.uploadMessage", { login: githubUploadConfirm.connection.user.login, title: d.name.trim() || t("brand.name") })}
+            detail={err || t("githubAuth.fingerprint", { fingerprint: githubUploadConfirm.fingerprint })}
+            confirmLabel={t(githubUploadConfirm.retryAfterOperationId ? "githubAuth.retryNewUpload" : d.githubPendingUpload ? "githubAuth.checkUpload" : "githubAuth.upload")} busy={busy}
+            onCancel={() => { if (!busy) setGithubUploadConfirm(null); }} onConfirm={() => void confirmGithubUpload()} />}
           {msg && <div className="callout info" style={{ marginTop: 16 }}>{msg}</div>}
           {err && <div className="err-text">{err}</div>}
         </div>

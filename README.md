@@ -329,7 +329,7 @@ xattr -dr com.apple.quarantine /Applications/御钥师.app
 - macOS 截图保护为尽力而为，系统截图与现代录屏仍可能包含窗口内容。自动锁屏会遮蔽窗口并锁定保险库，不会自动退出外部 gh 或卸载独立 ssh-agent 的密钥。
 - 工作空间建议放在本地持久目录。iCloud等同步盘需要明确确认风险；临时目录或不可写位置不能新建。旧配置冲突可逐字段选择，旧目录丢失可重新定位已有库或从加密备份恢复。
 - macOS 14以下系统不要直接安装此支持线的新包。旧客户端更新通道必须先完成[兼容过渡](docs/macOS支持线与升级通道过渡.md)，不能仅靠新清单字段阻止所有旧客户端自动安装。
-- Node.js >= 20、Rust >= 1.77.2
+- Node.js >= 20、Rust >= 1.88（原生 OAuth 系统凭据库驱动要求）
 - Windows 还需 Visual Studio C++ 桌面生成工具
 
 ```bash
@@ -338,6 +338,8 @@ cd git-keymaster-app/app
 npm install
 npm run tauri dev
 ```
+
+原生 GitHub 连接使用项目自己的 OAuth App。开发者先按 [创建与配置指引](docs/GitHub-OAuth-App创建与配置指引.md) 启用 Device Flow，并在构建前设置公开的 `GKM_GITHUB_OAUTH_CLIENT_ID`；无需 Client secret。未配置的构建保留原 PAT/gh 入口，原生连接显示未配置。当前专项的实现和验收范围见 [实施记录](docs/native-github-oauth-implementation.md)。
 
 ```bash
 cd src-tauri

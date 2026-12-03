@@ -1,0 +1,17 @@
+
+> app@1.13.1 tauri
+> tauri build --debug --no-bundle --config ../release/native-oauth-qa/tauri-build.json
+
+        Info Looking up installed tauri packages to check mismatched versions...
+   Compiling app v1.13.1 (<项目根目录>\app\src-tauri)
+warning: unused import: `collect_blob_hashes`
+  --> src\sync\engine.rs:12:5
+   |
+12 |     collect_blob_hashes, collect_blob_hashes_all, collect_note_body_hashes, AccountData, FileData,
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `app` (lib) generated 1 warning (run `cargo fix --lib -p app` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 23s
+       Built application at: <项目根目录>\app\src-tauri\target\debug\git-keymaster.exe

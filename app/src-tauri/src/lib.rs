@@ -18,6 +18,7 @@ pub mod session;
 pub mod security;
 pub mod error;
 pub mod git;
+pub mod github_auth;
 pub mod icons;
 pub mod importer;
 pub mod locker;
@@ -215,6 +216,18 @@ pub fn run() {
             config_migration::configuration_relocate_workspace,
             config_migration::configuration_copy_workspace,
             config_migration::configuration_restore_backup,
+            commands::github_auth::github_connections_list,
+            commands::github_auth::github_device_start,
+            commands::github_auth::github_device_status,
+            commands::github_auth::github_device_cancel,
+            commands::github_auth::github_connection_confirm,
+            commands::github_auth::github_connection_verify,
+            commands::github_auth::github_connection_bind,
+            commands::github_auth::github_connection_disconnect,
+            commands::github_auth::github_orgs_list,
+            commands::github_auth::github_public_key_add,
+            commands::github_auth::github_connections_cleanup,
+            commands::github_auth::github_connections_recover,
             commands::gh_cli::gh_cli_login,
             commands::gh_cli::gh_cli_cancel,
             commands::sync::export_vault_backup,

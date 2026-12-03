@@ -1,0 +1,56 @@
+rustc 1.88.0 (6b00bc388 2025-06-23)
+gnome-keyring-daemon: 42.1
+testing: enabled
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (tools/oauth-platform-check/target/debug/deps/git_keymaster_oauth_platform_check-1651fdc1de4402cd)
+
+running 1 test
+test secure_store::tests::native_store_roundtrip_search_delete ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.12s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (tools/oauth-platform-check/target/debug/deps/git_keymaster_oauth_platform_check-1651fdc1de4402cd)
+
+running 1 test
+test linux_tests::native_store_persistence_phase ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.09s
+
+Credential collection is locked; checking safe failure.
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (tools/oauth-platform-check/target/debug/deps/git_keymaster_oauth_platform_check-1651fdc1de4402cd)
+
+running 1 test
+dbus-daemon[8062]: [session uid=10001 pid=8062] Activating service name='org.gnome.keyring.SystemPrompter' requested by ':1.0' (uid=10001 pid=8067 comm="gnome-keyring-daemon --unlock --components=secrets" label="kernel")
+
+(gcr-prompter:8105): Gtk-WARNING **: 00:46:54.076: cannot open display:
+dbus-daemon[8062]: [session uid=10001 pid=8062] Activated service 'org.gnome.keyring.SystemPrompter' failed: Process org.gnome.keyring.SystemPrompter exited with status 1
+dbus-daemon[8062]: [session uid=10001 pid=8062] Activating service name='org.gnome.keyring.SystemPrompter' requested by ':1.0' (uid=10001 pid=8067 comm="gnome-keyring-daemon --unlock --components=secrets" label="kernel")
+
+(gcr-prompter:8107): Gtk-WARNING **: 00:46:54.097: cannot open display:
+dbus-daemon[8062]: [session uid=10001 pid=8062] Activated service 'org.gnome.keyring.SystemPrompter' failed: Process org.gnome.keyring.SystemPrompter exited with status 1
+test linux_tests::native_store_persistence_phase ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.10s
+
+discover_other_daemon: 0** Message: 00:46:54.315: Replacing daemon, using directory: /tmp/oauth-runtime/keyring
+GNOME_KEYRING_CONTROL=/tmp/oauth-runtime/keyring
+dbus-daemon[8062]: [session uid=10001 pid=8062] Activating service name='org.freedesktop.secrets' requested by ':1.9' (uid=10001 pid=8117 comm="dbus-send --session --print-reply --dest=org.freed" label="kernel")
+dbus-daemon[8062]: [session uid=10001 pid=8062] Successfully activated service 'org.freedesktop.secrets'
+Credential service restarted: process 8067 -> 8113
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (tools/oauth-platform-check/target/debug/deps/git_keymaster_oauth_platform_check-1651fdc1de4402cd)
+
+running 1 test
+test linux_tests::native_store_persistence_phase ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.09s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (tools/oauth-platform-check/target/debug/deps/git_keymaster_oauth_platform_check-1651fdc1de4402cd)
+
+running 1 test
+test linux_tests::native_store_persistence_phase ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
