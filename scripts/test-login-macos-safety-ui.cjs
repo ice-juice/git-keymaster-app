@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.LOCALAPPDATA, 'GitKeymasterDev/design-tools/node_modules/playwright-core'));
 const origin = process.env.GKM_SAFETY_URL || 'http://127.0.0.1:15288';
-const out = path.resolve('docs/evidence/login-macos-safety');
+const out = path.resolve(process.env.GKM_SAFETY_OUT || 'docs/evidence/login-macos-safety');
 fs.mkdirSync(out, { recursive: true });
 const status = { installed:true, loggedIn:true, login:'fixture-alice', host:'github.com', version:'2.106.0', compatible:true, supportedVersions:['2.105.0','2.106.0'], verification:'verified', accounts:[], savedAccounts:[], savedVerification:null, environmentSource:null, configRoot:'fixture-config', errorClass:null, checkedAt:1, identityAssurance:'savedIdentity' };
 const attempt = { attemptId:'fixture-attempt', generation:1, sequence:1, host:'github.com', phase:'awaitingAuthorization', terminal:false, userCode:'ABCD-1234', verificationUrl:'https://github.com/login/device', startedAt:1, finishedAt:null, errorClass:null, exitCode:null, before:status, currentStatus:status, diagnostics:[] };

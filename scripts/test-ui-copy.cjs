@@ -47,12 +47,15 @@ async function open(browser, screen, { width = 980, mobile = false, locale = 'zh
     if (cmd === 'biometric_status') return { available: true, enabled: false, kind: 'fingerprint', strong: true, stale: false };
     if (cmd === 'security_checklist') return { checkedAt: now, level: 'safe', items: [] };
     if (cmd === 'git_pat_status') return { configured: false };
-    if (cmd === 'gh_cli_status') return { installed: false, loggedIn: false, login: null };
+    if (cmd === 'gh_cli_status') return { installed: false, loggedIn: false, login: null, host: 'github.com', version: null, compatible: false, supportedVersions: ['2.105.0', '2.106.0'], verification: 'unknown', accounts: [], savedAccounts: [], savedVerification: null, environmentSource: null, configRoot: null, errorClass: 'notInstalled', checkedAt: 1, identityAssurance: 'none' };
+    if (cmd === 'gh_cli_login_state') return null;
+    if (cmd === 'github_connections_list') return { configured: false, supported: true, connections: [], pendingCleanupCount: 0, recoverableAttempts: 0 };
+    if (cmd === 'configuration_migration_inventory') return { state: 'ready', blocking: false, targetPath: 'fixture-config', problem: null, candidates: [], transactions: [], workspaces: [] };
     if (cmd === 'get_clipboard_watch') return false;
     if (cmd === 'get_update_source') return { kind: 'github', repo: null, includePrerelease: false };
     if (cmd === 'get_last_update_check' || cmd === 'get_network_proxy') return null;
     if (cmd === 'get_auto_check_update') return false;
-    if (cmd === 'plugin:app|version') return '1.13.1';
+    if (cmd === 'plugin:app|version') return '1.14.0';
     if (cmd === 'get_cloud_sync_page') return { config: { endpoint: 'https://qa.example.invalid', bucket: 'synthetic', region: 'auto', accessKeyId: '', secretAccessKey: '', prefix: 'qa/' }, autoSync: syncSettings, status: cloudStatus, snapshots, remoteFresh: true };
     if (cmd === 'get_auto_sync_settings') return syncSettings;
     if (cmd === 'get_cloud_sync_status') return cloudStatus;

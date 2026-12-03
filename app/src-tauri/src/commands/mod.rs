@@ -125,7 +125,8 @@ pub struct AppState {
     pub github_auth: std::sync::Arc<crate::github_auth::manager::AuthManager>,
     /// Prevent workspace adoption/unlock while a destructive reset is authenticating or running.
     pub reset_busy: AtomicBool,
-    /// Changes under the vault mutex on every lock/unlock/workspace replacement.
+    /// Changes at lock/unlock/workspace replacement; native lock callbacks may
+    /// revoke it before waiting for the vault/OAuth teardown mutexes.
     /// Long-running operations must not deliver stale secrets into a new session.
     pub session_epoch: AtomicU64,
     pub vault: Mutex<Option<Vault>>,
@@ -273,11 +274,20 @@ impl Default for AppState {
 }
 
 impl AppState {
+    /// Revoke leases and wake in-flight OAuth work without acquiring OAuth locks.
+    /// Safe for the native lock callback after its cover/gate has been closed.
+    /// The teardown worker must still call `advance_session_epoch` before it
+    /// announces locking complete, so pending secret buffers are also erased.
+    pub fn revoke_session_access(&self) {
+        self.session_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.github_auth.notify_session_revoked();
+    }
+
     /// Call at the same existing vault-mutex boundary as the prior epoch bump.
     /// Cancels in-flight OAuth HTTP work and drops pending confirmation tokens.
     pub fn advance_session_epoch(&self) {
-        self.session_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.github_auth.invalidate_sessions();
+        self.revoke_session_access();
+        self.github_auth.clear_invalidated_sessions();
     }
 }
 

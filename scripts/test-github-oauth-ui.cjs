@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.LOCALAPPDATA, 'GitKeymasterDev/design-tools/node_modules/playwright-core'));
 const origin = process.env.GKM_OAUTH_TEST_URL || 'http://127.0.0.1:15279';
-const out = path.resolve('docs/evidence/native-github-oauth');
+const out = path.resolve(process.env.GKM_OAUTH_TEST_OUT || 'docs/evidence/native-github-oauth');
 fs.mkdirSync(out, { recursive: true });
 const account = { id: '42', login: 'alice', name: 'Alice' };
 const connection = () => ({ id: '20000000-0000-4000-8000-000000000002', user: account, capabilities: { organizations: true, uploadPublicKey: true },

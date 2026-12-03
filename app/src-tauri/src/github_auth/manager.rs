@@ -212,7 +212,17 @@ impl AuthManager {
         self.client_id.as_deref()
     }
     pub fn invalidate_sessions(&self) {
+        self.notify_session_revoked();
+        self.clear_invalidated_sessions();
+    }
+    /// Notification only: never wait for the pending/attempt mutexes on the UI
+    /// thread. The caller changes the session epoch before issuing this signal.
+    pub(crate) fn notify_session_revoked(&self) {
         self.cancellation.notify_waiters();
+    }
+    /// Complete teardown may wait for bounded synchronous OAuth commits. Run
+    /// this off the native system-lock callback and before acknowledging unlock UI.
+    pub(crate) fn clear_invalidated_sessions(&self) {
         if let Ok(mut pending) = self.pending_refresh.lock() {
             pending.clear();
         }
@@ -800,6 +810,149 @@ async fn run_device(
 mod tests {
     use super::*;
     use crate::github_auth::test_support::Harness;
+
+    #[tokio::test]
+    async fn lightweight_session_revoke_ignores_held_oauth_mutexes_and_notifies_old_request() {
+        use crate::{app_config::AppConfig, commands::AppState};
+        let h = Harness::new();
+        let mut state = AppState::new_for_test(AppConfig::default());
+        state.github_auth = h.manager.clone();
+        let state = Arc::new(state);
+        let expected_epoch = state.session_epoch.load(Ordering::SeqCst);
+        let captured = state.clone();
+        let lease = SessionLease::new(
+            h.lease.workspace_id.clone(),
+            expected_epoch,
+            h.root.clone(),
+            Arc::new(move |operation| {
+                if captured.session_epoch.load(Ordering::SeqCst) != expected_epoch {
+                    return Err(AuthError::stale());
+                }
+                operation()
+            }),
+            h.manager.cancellation_signal(),
+        );
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let request_lease = lease.clone();
+        let mut request = tokio::spawn(async move {
+            request_lease
+                .run(async move {
+                    let _ = started_tx.send(());
+                    std::future::pending::<AuthResult<()>>().await
+                })
+                .await
+        });
+        started_rx.await.unwrap(); // SessionLease::run has armed its cancellation waiter.
+        let pending = h.manager.pending_refresh.lock().unwrap();
+        let attempts = h.manager.attempts.lock().unwrap();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let worker_state = state.clone();
+        let worker = std::thread::spawn(move || {
+            worker_state.revoke_session_access();
+            done_tx.send(()).unwrap();
+        });
+        let immediate = done_rx.recv_timeout(Duration::from_secs(1));
+        let cancelled = if immediate.is_ok() {
+            tokio::time::timeout(Duration::from_secs(1), &mut request)
+                .await
+                .ok()
+        } else {
+            None
+        };
+        // Release locks even on regression so a blocking implementation cannot
+        // strand a test thread while we report the bounded-wait failure.
+        drop(attempts);
+        drop(pending);
+        worker.join().unwrap();
+        assert!(
+            immediate.is_ok(),
+            "lightweight revoke waited for an OAuth mutex"
+        );
+        let result = cancelled
+            .expect("old request was not promptly notified")
+            .unwrap();
+        assert_eq!(result.unwrap_err().code, "OAUTH_STALE_SESSION");
+        assert_eq!(
+            state.session_epoch.load(Ordering::SeqCst),
+            expected_epoch + 1
+        );
+        assert_eq!(lease.check().unwrap_err().code, "OAUTH_STALE_SESSION");
+    }
+
+    #[tokio::test]
+    async fn full_session_advance_clears_refresh_save_and_confirmation_credentials() {
+        use crate::{app_config::AppConfig, commands::AppState};
+        let h = Harness::new();
+        let connection = h.seed(false);
+        h.manager
+            .remember_refresh_save(
+                &h.lease,
+                connection.revision,
+                h.repository.credential(&connection).unwrap(),
+            )
+            .unwrap();
+        let user = GitHubUser {
+            id: "42".into(),
+            login: "fixture-user".into(),
+            name: None,
+        };
+        let attempt = Arc::new(Attempt {
+            request_id: "synthetic-confirmation".into(),
+            lease: h.lease.clone(),
+            target: None,
+            created: Instant::now(),
+            cancelled: AtomicBool::new(false),
+            task: Mutex::new(None),
+            state: Mutex::new(AttemptState {
+                view: AttemptView {
+                    id: "synthetic-attempt".into(),
+                    phase: AttemptPhase::AwaitingConfirmation,
+                    user_code: Some("TEST-CODE".into()),
+                    verification_uri: None,
+                    expires_at: None,
+                    user: Some(user.clone()),
+                    error: None,
+                    connection_id: None,
+                    version: 1,
+                },
+                pending: Some((
+                    TokenPair {
+                        access: zeroize::Zeroizing::new("synthetic-access".into()),
+                        refresh: zeroize::Zeroizing::new("synthetic-refresh".into()),
+                        scopes: vec![],
+                        issued_at: 0,
+                        expires_at: 1,
+                        refresh_expires_at: 2,
+                    },
+                    user,
+                )),
+                confirm_until: Some(Instant::now() + Duration::from_secs(60)),
+            }),
+        });
+        h.manager
+            .attempts
+            .lock()
+            .unwrap()
+            .insert("synthetic-attempt".into(), attempt.clone());
+        let mut state = AppState::new_for_test(AppConfig::default());
+        state.github_auth = h.manager.clone();
+        let epoch = state.session_epoch.load(Ordering::SeqCst);
+        state.revoke_session_access();
+        assert_eq!(
+            h.manager.pending_refresh_count(),
+            1,
+            "lightweight revoke must not take the secret mutex"
+        );
+        assert!(attempt.state.lock().unwrap().pending.is_some());
+        state.advance_session_epoch();
+        assert_eq!(state.session_epoch.load(Ordering::SeqCst), epoch + 2);
+        assert_eq!(h.manager.pending_refresh_count(), 0);
+        let view = attempt.state.lock().unwrap();
+        assert!(view.pending.is_none());
+        assert!(view.view.user_code.is_none() && view.view.user.is_none());
+        assert_eq!(view.view.phase, AttemptPhase::Cancelled);
+        assert!(attempt.cancelled.load(Ordering::SeqCst));
+    }
 
     #[tokio::test]
     async fn pending_refresh_is_erased_at_deadline_without_another_api_call() {

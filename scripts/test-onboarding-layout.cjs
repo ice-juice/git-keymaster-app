@@ -60,7 +60,10 @@ async function checkLayout(page, label) {
     );
   }
   // Last content must be reachable above the non-overlapping footer.
-  const last = await page.locator(".ob-content>section").last().boundingBox();
+  const lastSection = page.locator(".ob-content>section").last();
+  await lastSection.waitFor({ state: "visible" });
+  const last = await lastSection.boundingBox();
+  assert(last, `${label}: last content section has no visible layout box`);
   assert(
     last.y + last.height <= footer.y + 1,
     `${label}: end of content obscured by footer`,

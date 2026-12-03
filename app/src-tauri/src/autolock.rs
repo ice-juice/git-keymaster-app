@@ -157,7 +157,10 @@ fn system_security_lock(app: &AppHandle, reason: LockReason) {
     let generation = gate.generation;
     let snapshot = *gate;
     drop(gate);
-    state.advance_session_epoch();
+    // Do not wait for OAuth pending/attempt locks on the native UI callback.
+    // The worker's lock_in_memory performs the complete secret teardown before
+    // it changes gate.locking to false.
+    state.revoke_session_access();
     let _ = app.emit("vault-security-gate", snapshot);
     let app = app.clone();
     std::thread::spawn(move || {
