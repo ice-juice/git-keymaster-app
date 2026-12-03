@@ -22,7 +22,7 @@ export function ToolsBack() {
   );
 }
 
-export function ToolSubPage({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
+export function ToolSubPage({ title, children }: { title: string; children: ReactNode }) {
   const embedded = useContext(ToolEmbedContext);
   if (embedded) {
     return <div className="stack-lg tools-page tools-embedded">{children}</div>;
@@ -31,7 +31,6 @@ export function ToolSubPage({ title, desc, children }: { title: string; desc?: s
     <div className="stack-lg tools-page">
       <PageHead
         title={title}
-        desc={desc}
         actions={
           <ToolsBack />
         }
@@ -82,7 +81,7 @@ export function CopyField({
               .catch(() => {});
           }}
         >
-          {copied ? t("common.copied") : t("common.copy")}
+          {copied ? t("common.copied") : t("common.copyNamed", { name: label })}
         </button>
       </div>
       <textarea className={"input tools-output" + (mono ? " mono" : "")} readOnly rows={rows} value={value} />

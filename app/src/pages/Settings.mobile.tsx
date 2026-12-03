@@ -36,7 +36,7 @@ import {
   UNLOCK_ANIM_STYLES,
 } from "../lib/prefs";
 import { clampMaskKeep, MAX_MASK_KEEP, MIN_MASK_KEEP } from "../shared/maskAccount";
-import { Badge, Card, ErrorDialog, FieldLabel } from "../ui/common";
+import { Badge, Card, ErrorDialog, FieldLabel, InfoTip } from "../ui/common";
 import { OptionSelect } from "../ui/OptionSelect";
 import {
   FactoryResetPanel,
@@ -116,7 +116,7 @@ export function SettingsMobile() {
 
         {/* 1. 主题与外观 */}
         {subSection === "language" && (
-          <Card title={t("settings.language.title")}>
+          <Card title={t("settings.language.title")} help={t("settings.language.hint")}>
             <LanguageChoiceRow />
           </Card>
         )}
@@ -148,7 +148,6 @@ export function SettingsMobile() {
                           }}
                         />
                       </div>
-                      <div className="muted sm">{t(`theme.options.${opt.id}.desc`)}</div>
                     </button>
                   );
                 })}
@@ -164,9 +163,6 @@ export function SettingsMobile() {
               <div className="row between">
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 14 }}>{t("settings.unlockAnim")}</div>
-                  <div className="hint" style={{ marginTop: 2 }}>
-                    {t("settings.unlockAnimHint")}
-                  </div>
                 </div>
                 <button
                   type="button"
@@ -212,7 +208,6 @@ export function SettingsMobile() {
                             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{t(`anim.${st.id}.label`)}</span>
                             {active && <Badge kind="info">{t("settings.selected")}</Badge>}
                           </div>
-                          <div className="muted sm">{t(`anim.${st.id}.desc`)}</div>
                         </div>
                       );
                     })}
@@ -290,11 +285,8 @@ export function SettingsMobile() {
 
         {/* 5. 生物识别解锁 */}
         {subSection === "biometric" && (
-          <Card title={t("settings.bioCell")}>
+          <Card title={t("settings.bioCell")} help={t("settings.bioIntroMobile")}>
             <div className="stack">
-              <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-                {t("settings.bioIntroMobile")}
-              </div>
 
               {m.bio?.stale && (
                 <div className="callout warn">
@@ -355,7 +347,6 @@ export function SettingsMobile() {
 
               {m.bio?.enabled && (
                 <div className="stack" style={{ marginTop: 6 }}>
-                  <div className="callout good">{t("settings.bioEnabledHint")}</div>
 
                   <div className="field">
                     <FieldLabel name={t("settings.bioReveal")} tip={t("settings.bioRevealTip")} />
@@ -363,10 +354,10 @@ export function SettingsMobile() {
                       <input
                         type="checkbox"
                         checked={!!m.bio.revealEnabled}
+                        aria-label={t("settings.bioReveal")}
                         disabled={m.busy}
                         onChange={(e) => m.toggleBioReveal(e.target.checked)}
                       />
-                      <span className="hint">{t("settings.bioRevealDefault")}</span>
                     </label>
                   </div>
 
@@ -376,6 +367,7 @@ export function SettingsMobile() {
                       <input
                         type="checkbox"
                         checked={!!m.bio.revealSecret}
+                        aria-label={t("settings.bioExport")}
                         disabled={m.busy}
                         onChange={(e) => m.toggleBioSecret(e.target.checked)}
                       />
@@ -562,7 +554,6 @@ export function SettingsMobile() {
         </div>
         <div className="m-settings-app-info">
           <div className="m-settings-app-name">{APP_NAME}</div>
-          <div className="m-settings-app-desc">{t("settings.appCardDesc")}</div>
         </div>
         <Badge kind="ok">{t("settings.protected")}</Badge>
       </div>
@@ -610,10 +601,10 @@ export function SettingsMobile() {
           <ChevronRight size={16} className="m-settings-cell-chevron" />
         </button>
 
+        <div className="m-settings-help-row">
         <button
           type="button"
           className="m-settings-cell"
-          title={t("settings.notesAutoSaveTip")}
           onClick={() => {
             const next = !notesAutoSave;
             setNotesAutoSave(next);
@@ -626,6 +617,8 @@ export function SettingsMobile() {
           <span className="m-settings-cell-title">{t("settings.notesAutoSave")}</span>
           <span className="m-settings-cell-value">{notesAutoSave ? t("common.on") : t("common.off")}</span>
         </button>
+          <InfoTip label={t("settings.notesAutoSave")} >{t("settings.notesAutoSaveTip")}</InfoTip>
+        </div>
       </div>
 
       {/* 分组 2: 安全与凭据保护 */}
@@ -695,10 +688,10 @@ export function SettingsMobile() {
           <ChevronRight size={16} className="m-settings-cell-chevron" />
         </button>
 
+        <div className="m-settings-help-row">
         <button
           type="button"
           className="m-settings-cell"
-          title={t("settings.maskAccountTip")}
           onClick={() => {
             const next = !maskAccount;
             setMaskAccount(next);
@@ -711,12 +704,14 @@ export function SettingsMobile() {
           <span className="m-settings-cell-title">{t("settings.maskAccount")}</span>
           <span className="m-settings-cell-value">{maskAccount ? t("common.on") : t("common.off")}</span>
         </button>
+          <InfoTip label={t("settings.maskAccount")} >{t("settings.maskAccountTip")}</InfoTip>
+        </div>
 
-        <div className="m-settings-cell" title={t("settings.maskAccountKeepTip")}>
+        <div className="m-settings-cell">
           <div className="m-settings-cell-icon" style={{ background: "rgba(100, 116, 139, 0.12)", color: "#64748b" }}>
             <EyeOff size={16} />
           </div>
-          <span className="m-settings-cell-title">{t("settings.maskAccountKeep")}</span>
+          <span className="m-settings-cell-title">{t("settings.maskAccountKeep")}</span><InfoTip label={t("settings.maskAccountKeep")}>{t("settings.maskAccountKeepTip")}</InfoTip>
           <div className="m-settings-stepper">
             <button
               type="button"
@@ -763,6 +758,7 @@ export function SettingsMobile() {
       <div className="m-settings-group">
         <div className="m-settings-group-header">{t("settings.groupWorkspace")}</div>
 
+        <div className="m-settings-help-row">
         <button
           type="button"
           className="m-settings-cell"
@@ -771,9 +767,11 @@ export function SettingsMobile() {
           <div className="m-settings-cell-icon" style={{ background: "rgba(16, 185, 129, 0.12)", color: "var(--green)" }}>
             <Rocket size={16} />
           </div>
-          <span className="m-settings-cell-title" title={t("settings.backgroundRunTip")}>{t("settings.backgroundRun")}</span>
+          <span className="m-settings-cell-title">{t("settings.backgroundRun")}</span>
           <span className="m-settings-cell-value">{m.status?.mobileBackgroundRun ? t("common.on") : t("common.off")}</span>
         </button>
+          <InfoTip label={t("settings.backgroundRun")}>{t("settings.backgroundRunTip")}</InfoTip>
+        </div>
 
         <button
           type="button"

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { writeClipboard } from "../lib/clipboard";
 import { useAppName } from "../lib/config";
 import { AppLogo } from "../ui/AppLogo";
+import { InfoTip } from "../ui/common";
 import { S3SetupGuide, S3GuideButton } from "../ui/S3SetupGuide";
 import { useInitModel } from "../shared/hooks/useInitModel";
 import { can } from "../platform/capabilities";
@@ -197,8 +198,7 @@ export function InitView({ variant }: { variant: "desktop" | "mobile" }) {
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
               <div>
-                <div className="title-lg" style={{ fontSize: 15, fontWeight: 700 }}>{title}</div>
-                <div className="muted" style={{ marginTop: 4, lineHeight: 1.45 }}>{desc}</div>
+                <div className="title-lg" style={{ fontSize: 15, fontWeight: 700 }}>{title} <InfoTip label={title}>{desc}</InfoTip></div>
               </div>
               {mode && (
                 <span className="badge info" style={{ flexShrink: 0, marginLeft: 12 }}>

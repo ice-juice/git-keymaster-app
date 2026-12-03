@@ -14,7 +14,6 @@ export function OverviewDesktop() {
     <div className="stack-lg">
       <PageHead
         title={t("pages.overviewTitle")}
-        desc={t("pages.overviewDesc")}
         actions={
           <>
             <button
@@ -56,7 +55,6 @@ export function OverviewDesktop() {
           </div>
           <div className="stat-card-body">
             <div className="stat-card-val">{m.stats.totalIdentities}</div>
-            <div className="stat-card-sub">{t("pages.idRegistered")}</div>
           </div>
         </div>
 
@@ -67,9 +65,6 @@ export function OverviewDesktop() {
           </div>
           <div className="stat-card-body">
             <div className="stat-card-val">{m.stats.totalKeys}</div>
-            <div className="stat-card-sub" style={{ color: "var(--green)" }}>
-              {t("pages.allEncrypted")}
-            </div>
           </div>
         </div>
 
@@ -115,7 +110,7 @@ export function OverviewDesktop() {
 
       {m.identities.length === 0 ? (
         <div className="card" style={{ padding: "30px 10px" }}>
-          <Empty icon="🧑‍💻" text={t("overview.empty")} />
+          <Empty icon="🧑‍💻" text={t("overview.empty")} action={<button type="button" className="btn primary" disabled={m.writesLocked} onClick={m.goNewIdentity}>{t("pages.newIdentity")}</button>} />
         </div>
       ) : (
         <div className="grid c3">

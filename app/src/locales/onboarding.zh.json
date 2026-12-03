@@ -1,4 +1,5 @@
 {
+  "overlayLimit": "iOS 无法阻止系统截屏；保护仅覆盖后台预览。",
   "title": "先让它适合你",
   "device": "仅设置这台设备，完成后再创建或恢复工作空间。",
   "skipAnimation": "跳过动画",
@@ -18,7 +19,7 @@
   "dark": "冷萃深色",
   "navy": "沉稳黛蓝",
   "startup": "启动时播放简短动效",
-  "startupHint": "轻量标识过渡，保存后下次启动生效。",
+  "startupHint": "下次启动生效；系统开启“减少动态效果”时跳过。",
   "unlock": "解锁后播放开门动画",
   "unlockStyle": "解锁动画风格",
   "unlockHint": "关闭动画不会改变安全验证。",

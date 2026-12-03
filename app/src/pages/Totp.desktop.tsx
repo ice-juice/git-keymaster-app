@@ -32,7 +32,6 @@ function TotpDesktopAddMenu({ m }: { m: TotpModel }) {
     can("cameraQrScan") && {
       key: "camera",
       label: t("pages.scanCamera"),
-      hint: t("totp.scanImportHint"),
       icon: <Camera size={16} />,
       disabled: m.busy,
       onClick: () => void m.scanCamera(),
@@ -40,7 +39,6 @@ function TotpDesktopAddMenu({ m }: { m: TotpModel }) {
     can("screenQrScan") && {
       key: "screen",
       label: t("pages.scanScreen"),
-      hint: t("totp.scanScreenHint"),
       icon: <Scan size={16} />,
       disabled: m.busy,
       onClick: () => void m.scanScreen(),
@@ -48,7 +46,6 @@ function TotpDesktopAddMenu({ m }: { m: TotpModel }) {
     {
       key: "image",
       label: t("pages.importImage"),
-      hint: t("totp.importImageHintDesktop"),
       icon: <ImagePlus size={16} />,
       disabled: m.busy,
       onClick: () => void m.importImage(),
@@ -56,7 +53,6 @@ function TotpDesktopAddMenu({ m }: { m: TotpModel }) {
     {
       key: "manual",
       label: t("totp.manualAdd"),
-      hint: t("totp.manualAddHint"),
       icon: <Plus size={16} />,
       disabled: m.writesLocked,
       onClick: () => m.setEditor({}),
@@ -64,7 +60,6 @@ function TotpDesktopAddMenu({ m }: { m: TotpModel }) {
   ].filter(Boolean) as {
     key: string;
     label: string;
-    hint: string;
     icon: ReactNode;
     disabled?: boolean;
     onClick: () => void;
@@ -80,7 +75,7 @@ function TotpDesktopAddMenu({ m }: { m: TotpModel }) {
         aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
       >
-        <Plus size={13} /> {t("pages.add")}
+        <Plus size={13} /> {t("pages.addTotp")}
         <ChevronDown size={13} />
       </button>
       {open && (
@@ -100,7 +95,6 @@ function TotpDesktopAddMenu({ m }: { m: TotpModel }) {
               <span className="totp-add-menu-icon">{item.icon}</span>
               <span className="totp-add-menu-copy">
                 <span className="totp-add-menu-label">{item.label}</span>
-                <span className="totp-add-menu-hint">{item.hint}</span>
               </span>
             </button>
           ))}
@@ -122,7 +116,6 @@ export function TotpDesktop() {
     <div className="stack-lg">
       <PageHead
         title={t("pages.totpTitle")}
-        desc={t("pages.totpDesc")}
         note={
           <SecurityNote>
             <span>

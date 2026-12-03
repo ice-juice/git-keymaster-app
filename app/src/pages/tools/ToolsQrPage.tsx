@@ -293,7 +293,7 @@ export function ToolsQrPage() {
   }, [text, svg, t]);
 
   return (
-    <ToolSubPage title={t("home.toolQr")} desc={t("home.toolQrDesc")}>
+    <ToolSubPage title={t("home.toolQr")}>
         <div className="tools-qr-page">
           <div className="view-switcher" role="tablist" aria-label={t("home.toolQr")}>
             <button

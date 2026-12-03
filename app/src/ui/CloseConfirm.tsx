@@ -57,7 +57,6 @@ export function CloseConfirmHost() {
             <AlertTriangle size={34} strokeWidth={2.2} />
           </div>
           <div className="close-dialog-content">
-            <div className="close-dialog-q">{t("closeDialog.question")}</div>
             <button type="button" className="close-dialog-opt preferred" disabled={busy} onClick={() => choose("tray")}>
               <span className="close-dialog-arrow">→</span>
               {t("closeDialog.tray")}

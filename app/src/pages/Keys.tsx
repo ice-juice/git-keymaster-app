@@ -232,7 +232,6 @@ export function Keys() {
     <div className="stack-lg">
       <PageHead
         title={t("keys.title")}
-        desc={t("keys.desc")}
         actions={
           <>
             <button className="btn primary" disabled={writesLocked} onClick={() => setShowGen((v) => !v)}>

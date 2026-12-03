@@ -10,7 +10,7 @@ import {
 import { api, errCode, errMessage } from "../../lib/ipc";
 import { isMobilePlatform } from "../../platform/resolve";
 import { useApp } from "../../store";
-import { Card } from "../../ui/common";
+import { Card, InfoTip } from "../../ui/common";
 import { KeyExportMenu } from "../../ui/KeyExportMenu";
 import { CopyField, ToolSubPage } from "./ToolsShared";
 
@@ -143,10 +143,9 @@ export function ToolsSshKeyPage() {
   }
 
   return (
-    <ToolSubPage title={t("tools.sshTitle")} desc={t("tools.sshDesc")}>
+    <ToolSubPage title={t("tools.sshTitle")}>
       <Card>
         <div className="stack">
-          <p className="muted sm">{t("tools.sshLocalHint")}</p>
           <div className="field">
             <span className="field-label">{t("tools.sshAlgo")}</span>
             <div className="choice-row">
@@ -184,6 +183,7 @@ export function ToolsSshKeyPage() {
             <button type="button" className="btn primary" disabled={busy} onClick={() => void generate()}>
               {busy ? t("tools.sshGenerating") : t("tools.sshGenerate")}
             </button>
+            <InfoTip label={t("tools.sshGenerate")}>{t("tools.sshLocalHint")}</InfoTip>
           </div>
           {err && <div className="err-text">{err}</div>}
           {msg && <div className="callout info">{msg}</div>}
@@ -211,9 +211,8 @@ export function ToolsSshKeyPage() {
       )}
 
       {material && (
-        <Card title={t("tools.sshSave")}>
+        <Card title={t("tools.sshSave")} help={t("tools.sshIntentHint")}>
           <div className="stack">
-            <p className="muted sm">{t("tools.sshIntentHint")}</p>
             {unlocked === false && <div className="callout warn">{t("tools.sshVaultLocked")}</div>}
             {writesLocked && <div className="callout warn">{t("tools.sshWritesLocked")}</div>}
             <div className="field">

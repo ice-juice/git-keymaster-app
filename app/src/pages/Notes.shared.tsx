@@ -729,7 +729,7 @@ export function NoteTagEditor({ m }: { m: NotesModel }) {
 
 export function NotesEmpty({ m }: { m: NotesModel }) {
   const { t } = useTranslation();
-  return <Empty icon="📝" text={m.q || m.selectedTag ? t("notes.emptySearch") : t("notes.empty")} />;
+  return <Empty icon="📝" text={m.q || m.selectedTag ? t("notes.emptySearch") : t("notes.empty")} action={!m.q && !m.selectedTag && <button type="button" className="btn primary" disabled={m.writesLocked} onClick={m.createNote}>{t("pages.notesNew")}</button>} />;
 }
 
 export function NoteEditorEmpty({ onCreate, writesLocked }: { onCreate: () => void; writesLocked: boolean }) {
@@ -738,7 +738,6 @@ export function NoteEditorEmpty({ onCreate, writesLocked }: { onCreate: () => vo
     <div className="note-editor-empty">
       <div className="note-editor-empty-mark">✎</div>
       <div className="note-editor-empty-title">{t("notes.editorEmpty")}</div>
-      <div className="note-editor-empty-hint">{t("notes.editorEmptyHint")}</div>
       <button type="button" className="btn primary sm" disabled={writesLocked} onClick={onCreate}>
         <Plus size={13} /> {t("pages.notesNew")}
       </button>

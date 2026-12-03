@@ -19,7 +19,6 @@ export function OverviewMobile() {
           </div>
           <div className="stat-card-body">
             <div className="stat-card-val">{formatHomeStat(home.totp)}</div>
-            <div className="stat-card-sub">{t("home.statTotpSub")}</div>
           </div>
         </button>
 
@@ -30,7 +29,6 @@ export function OverviewMobile() {
           </div>
           <div className="stat-card-body">
             <div className="stat-card-val">{formatHomeStat(home.account)}</div>
-            <div className="stat-card-sub">{t("home.statAccountsSub")}</div>
           </div>
         </button>
 
@@ -41,7 +39,6 @@ export function OverviewMobile() {
           </div>
           <div className="stat-card-body">
             <div className="stat-card-val">{formatHomeStat(home.note)}</div>
-            <div className="stat-card-sub">{t("home.statNotesSub")}</div>
           </div>
         </button>
 
@@ -52,7 +49,6 @@ export function OverviewMobile() {
           </div>
           <div className="stat-card-body">
             <div className="stat-card-val">{formatHomeStat(home.file)}</div>
-            <div className="stat-card-sub">{t("home.statFilesSub")}</div>
           </div>
         </button>
       </div>

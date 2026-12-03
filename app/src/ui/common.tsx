@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, CircleHelp, ShieldCheck, Trash2, AlertTriangle } from "lucide-react";
+import { Info, Trash2, AlertTriangle } from "lucide-react";
 import { useIsCompact } from "../lib/platform";
 
 function placeTooltip(icon: HTMLElement, pop: HTMLElement) {
@@ -14,13 +14,13 @@ function placeTooltip(icon: HTMLElement, pop: HTMLElement) {
   const vh = window.innerHeight;
 
   let left = r.left;
-  let top = r.bottom + gap;
+  let top = r.top - ph - gap;
 
   if (left + pw > vw - pad) left = r.right - pw;
   if (left < pad) left = pad;
   if (left + pw > vw - pad) left = Math.max(pad, vw - pad - pw);
 
-  if (top + ph > vh - pad) top = r.top - gap - ph;
+  if (top < pad) top = r.bottom + gap;
   if (top < pad) top = pad;
   if (top + ph > vh - pad) top = Math.max(pad, vh - pad - ph);
 
@@ -28,16 +28,75 @@ function placeTooltip(icon: HTMLElement, pop: HTMLElement) {
   pop.style.left = `${Math.round(left)}px`;
 }
 
-export function FieldLabel({ name, tip }: { name: string; tip: string }) {
+/** Shared help for mouse, keyboard and touch. Explanations stay closed by default. */
+export function InfoTip({ children, label, className = "" }: { children: ReactNode; label?: string; className?: string }) {
+  const { t } = useTranslation();
+  const id = useId();
   const [open, setOpen] = useState(false);
-  const iconRef = useRef<HTMLSpanElement>(null);
+  const iconRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const pinned = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelClose() {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  }
+  function close() {
+    cancelClose();
+    pinned.current = false;
+    setOpen(false);
+  }
+  function show() {
+    cancelClose();
+    window.dispatchEvent(new CustomEvent("gam:info-open", { detail: id }));
+    setOpen(true);
+  }
+  function leave() {
+    cancelClose();
+    if (!pinned.current && document.activeElement !== iconRef.current) {
+      closeTimer.current = setTimeout(close, 140);
+    }
+  }
+
+  useEffect(() => {
+    const onOther = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== id) close();
+    };
+    window.addEventListener("gam:info-open", onOther);
+    return () => {
+      cancelClose();
+      window.removeEventListener("gam:info-open", onOther);
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !iconRef.current?.contains(target) && !popRef.current?.contains(target)) close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close();
+      }
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return;
     const icon = iconRef.current;
     const pop = popRef.current;
     if (!icon || !pop) return;
+    const theme = icon.closest<HTMLElement>("[data-theme]")?.dataset.theme;
+    if (theme) pop.dataset.theme = theme;
     placeTooltip(icon, pop);
     pop.dataset.visible = "1";
 
@@ -50,42 +109,51 @@ export function FieldLabel({ name, tip }: { name: string; tip: string }) {
       window.removeEventListener("resize", onMove);
       window.removeEventListener("scroll", onMove, true);
     };
-  }, [open, tip]);
+  }, [open, children]);
 
   return (
-    <label className="field-label">
-      <span>{name}</span>
-      <span
+    <span className={`info-tip ${className}`}>
+      <button
         ref={iconRef}
+        type="button"
         className="field-help"
-        tabIndex={0}
-        aria-label={tip}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        aria-label={label ? t("common.infoFor", { name: label }) : t("common.info")}
+        aria-describedby={open ? id : undefined}
+        aria-expanded={open}
+        onPointerEnter={(event) => { if (event.pointerType === "mouse") show(); }}
+        onPointerLeave={leave}
+        onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) show(); }}
+        onBlur={(event) => { if (!popRef.current?.contains(event.relatedTarget)) close(); }}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (pinned.current) close();
+          else { pinned.current = true; show(); }
+        }}
       >
-        <CircleHelp size={14} strokeWidth={2} />
-      </span>
+        <Info size={14} strokeWidth={2} aria-hidden="true" />
+      </button>
       {open &&
         createPortal(
-          <div ref={popRef} className="field-help-pop" role="tooltip">
-            {tip}
+          <div id={id} ref={popRef} className="field-help-pop" role="tooltip" onPointerEnter={cancelClose} onPointerLeave={leave}>
+            {children}
           </div>,
           document.body,
         )}
-    </label>
+    </span>
   );
+}
+
+export function FieldLabel({ name, tip }: { name: string; tip?: string }) {
+  return <div className="field-label"><span>{name}</span>{tip && <InfoTip label={name}>{tip}</InfoTip>}</div>;
 }
 
 export function PageHead({
   title,
-  desc,
   actions,
   note,
 }: {
   title: string;
-  desc?: string;
   actions?: ReactNode;
   note?: ReactNode;
 }) {
@@ -99,7 +167,6 @@ export function PageHead({
             <div className="title-lg">{title}</div>
             {note}
           </div>
-          {desc && <div className="muted">{desc}</div>}
         </div>
       )}
       {actions && <div className={compact ? "page-head-actions" : "row"}>{actions}</div>}
@@ -107,96 +174,17 @@ export function PageHead({
   );
 }
 
-function placeSecurityPop(btn: HTMLElement, pop: HTMLElement) {
-  const r = btn.getBoundingClientRect();
-  const pad = 10;
-  const gap = 6;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const pw = pop.offsetWidth;
-  const ph = pop.offsetHeight;
-  let left = r.left;
-  if (left + pw > vw - pad) left = Math.max(pad, vw - pad - pw);
-  let top = r.bottom + gap;
-  if (top + ph > vh - pad && r.top - gap - ph >= pad) top = r.top - gap - ph;
-  pop.style.top = `${Math.round(top)}px`;
-  pop.style.left = `${Math.round(left)}px`;
-}
-
 export function SecurityNote({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    const btn = btnRef.current;
-    const pop = popRef.current;
-    if (!btn || !pop) return;
-    placeSecurityPop(btn, pop);
-    const onMove = () => {
-      if (btnRef.current && popRef.current) placeSecurityPop(btnRef.current, popRef.current);
-    };
-    window.addEventListener("resize", onMove);
-    window.addEventListener("scroll", onMove, true);
-    return () => {
-      window.removeEventListener("resize", onMove);
-      window.removeEventListener("scroll", onMove, true);
-    };
-  }, [open, children]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointer(ev: PointerEvent) {
-      const target = ev.target;
-      if (!(target instanceof Node)) return;
-      if (rootRef.current?.contains(target)) return;
-      if (popRef.current?.contains(target)) return;
-      setOpen(false);
-    }
-    function onKey(ev: KeyboardEvent) {
-      if (ev.key === "Escape") setOpen(false);
-    }
-    window.addEventListener("pointerdown", onPointer);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onPointer);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className={"security-note" + (open ? " is-open" : "")} ref={rootRef}>
-      <button
-        ref={btnRef}
-        type="button"
-        className="security-note-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ShieldCheck size={13} aria-hidden />
-        <span>{t("common.securityNote")}</span>
-        <ChevronDown size={13} aria-hidden />
-      </button>
-      {open &&
-        createPortal(
-          <div ref={popRef} className="security-note-pop">
-            {children}
-          </div>,
-          document.body,
-        )}
-    </div>
-  );
+  return <InfoTip label={t("common.securityNote")} className="security-note">{children}</InfoTip>;
 }
 
-export function Card({ title, actions, children }: { title?: string; actions?: ReactNode; children: ReactNode }) {
+export function Card({ title, help, actions, children }: { title?: string; help?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="card">
       {(title || actions) && (
         <div className="card-head">
-          <div className="card-title">{title}</div>
+          <div className="card-title">{title}{help && <InfoTip label={title}>{help}</InfoTip>}</div>
           {actions && <div className="row">{actions}</div>}
         </div>
       )}
@@ -205,11 +193,12 @@ export function Card({ title, actions, children }: { title?: string; actions?: R
   );
 }
 
-export function Empty({ icon = "📭", text }: { icon?: string; text: string }) {
+export function Empty({ icon = "📭", text, action }: { icon?: string; text: string; action?: ReactNode }) {
   return (
     <div className="empty">
       <div className="empty-ic">{icon}</div>
       <div>{text}</div>
+      {action && <div className="empty-action">{action}</div>}
     </div>
   );
 }

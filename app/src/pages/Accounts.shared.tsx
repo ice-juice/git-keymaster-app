@@ -227,6 +227,7 @@ export function AccountsList({ m, compact }: { m: AccountsModel; compact?: boole
               ? t("accounts.emptyCompact")
               : t("accounts.empty")
         }
+        action={!m.q && <button type="button" className="btn primary" disabled={m.writesLocked} onClick={() => m.setEditor({})}>{t("pages.addAccount")}</button>}
       />
     );
   }
@@ -302,7 +303,7 @@ export function AccountsList({ m, compact }: { m: AccountsModel; compact?: boole
                     })
                   }
                 >
-                  <Plus size={12} /> {t("pages.add")}
+                  <Plus size={12} /> {t("pages.addAccount")}
                 </button>
               </div>
             </button>

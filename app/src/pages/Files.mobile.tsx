@@ -87,7 +87,7 @@ export function FilesMobile() {
 
       {m.filteredEntries.length === 0 ? (
         <div className="card" style={{ padding: "30px 10px" }}>
-          <Empty icon="🗄️" text={m.q ? t("files.emptySearch") : t("files.empty")} />
+          <Empty icon="🗄️" text={m.q ? t("files.emptySearch") : t("files.empty")} action={!m.q && <button type="button" className="btn primary" disabled={m.writesLocked || m.busy} onClick={pickMobileFile}>{t("files.upload")}</button>} />
         </div>
       ) : (
         <div className="m-file-list">

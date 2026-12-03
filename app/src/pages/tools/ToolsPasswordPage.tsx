@@ -36,7 +36,7 @@ export function ToolsPasswordPage() {
   }
 
   return (
-    <ToolSubPage title={t("home.toolPassword")} desc={t("home.toolPasswordDesc")}>
+    <ToolSubPage title={t("home.toolPassword")}>
       <Card>
         <div className="stack">
           <PasswordRootControls layout="desktop" opts={opts} onChange={patch} />

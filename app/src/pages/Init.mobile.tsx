@@ -119,9 +119,6 @@ export function InitMobile() {
           <div className="stack" style={{ gap: 12, paddingTop: 10 }}>
             <div style={{ padding: "0 4px 6px" }}>
               <div style={{ fontSize: 16, fontWeight: 700, color: "var(--text)" }}>{t("init.welcome", { name: APP_NAME })}</div>
-              <div className="muted" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.5 }}>
-                {t("init.welcomeDesc")}
-              </div>
             </div>
 
             <button

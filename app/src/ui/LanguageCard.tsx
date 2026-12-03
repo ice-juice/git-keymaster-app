@@ -10,7 +10,7 @@ export function LanguageCard() {
   const { uiLocale, setUiLocale } = useLocale();
 
   return (
-    <Card title={t("settings.language.title")}>
+    <Card title={t("settings.language.title")} help={t("settings.language.hint")}>
       <div className="stack">
         <div className="choice-row">
           {OPTIONS.map((id) => (
@@ -24,7 +24,6 @@ export function LanguageCard() {
             </button>
           ))}
         </div>
-        <div className="hint">{t("settings.language.hint")}</div>
       </div>
     </Card>
   );
@@ -49,7 +48,6 @@ export function LanguageChoiceRow() {
           </button>
         ))}
       </div>
-      <div className="hint">{t("settings.language.hint")}</div>
     </div>
   );
 }

@@ -65,7 +65,6 @@ export function AgentPage() {
     <div className="stack-lg">
       <PageHead
         title={t("agent.title")}
-        desc={isWindows ? t("agent.descWin") : t("agent.descUnix")}
         actions={
           <>
             <button className="btn" disabled={busy || scanning} onClick={() => detect(true)}>

@@ -9,7 +9,7 @@ import {
   type PemCertBundle,
 } from "../../shared/certgen";
 import { errMessage } from "../../lib/ipc";
-import { Card } from "../../ui/common";
+import { Card, InfoTip } from "../../ui/common";
 import { CopyField, ToolSubPage } from "./ToolsShared";
 
 type CertTab = "android" | "ssl" | "ca";
@@ -150,10 +150,9 @@ export function ToolsCertsPage() {
   }
 
   return (
-    <ToolSubPage title={t("tools.certsTitle")} desc={t("tools.certsDesc")}>
+    <ToolSubPage title={t("tools.certsTitle")}>
       <Card>
         <div className="stack">
-          <p className="muted sm">{t("tools.certsLocalHint")}</p>
           <div className="view-switcher" role="tablist">
             <button
               type="button"
@@ -168,6 +167,10 @@ export function ToolsCertsPage() {
             <button type="button" className={"view-btn" + (tab === "ca" ? " on" : "")} onClick={() => setTab("ca")}>
               {t("tools.certCa")}
             </button>
+            <InfoTip label={t("tools.certsTitle")}>
+              {t(tab === "android" ? "tools.certAndroidHint" : tab === "ca" ? "tools.certCaHint" : "tools.certSslHint")}
+              {" "}{t("tools.certsLocalHint")}
+            </InfoTip>
           </div>
 
           <div className="field">
@@ -184,7 +187,6 @@ export function ToolsCertsPage() {
 
           {tab === "android" && (
             <>
-              <p className="muted sm">{t("tools.certAndroidHint")}</p>
               <div className="field">
                 <label className="field-label">{t("tools.certAlias")}</label>
                 <input className="input" value={alias} onChange={(e) => setAlias(e.target.value)} />
@@ -215,7 +217,6 @@ export function ToolsCertsPage() {
 
           {tab === "ca" && (
             <>
-              <p className="muted sm">{t("tools.certCaHint")}</p>
               <div className="field">
                 <label className="field-label">{t("tools.certCommonName")}</label>
                 <input className="input" value={cn} onChange={(e) => setCn(e.target.value)} />
@@ -229,7 +230,6 @@ export function ToolsCertsPage() {
 
           {tab === "ssl" && (
             <>
-              <p className="muted sm">{t("tools.certSslHint")}</p>
               <div className="field">
                 <label className="field-label">{t("tools.certCommonName")}</label>
                 <input className="input" value={cn} onChange={(e) => setCn(e.target.value)} />

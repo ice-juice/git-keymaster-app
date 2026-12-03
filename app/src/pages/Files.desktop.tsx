@@ -17,7 +17,6 @@ export function FilesDesktop() {
     <div className="stack-lg">
       <PageHead
         title={t("pages.filesTitle")}
-        desc={t("pages.filesDesc")}
         note={
           <SecurityNote>
             <span>

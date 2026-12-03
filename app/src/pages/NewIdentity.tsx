@@ -12,7 +12,7 @@ import {
   type KeyRecord,
 } from "../lib/ipc";
 import { useApp } from "../store";
-import { FieldLabel } from "../ui/common";
+import { FieldLabel, InfoTip } from "../ui/common";
 import { OptionSelect } from "../ui/OptionSelect";
 import { writeClipboard } from "../lib/clipboard";
 
@@ -526,8 +526,7 @@ export function NewIdentity() {
         <div className="wizard-head">
           <div className="between">
             <div>
-              <div className="title-lg">{t("identity.title")}</div>
-              <div className="muted">{t("identity.subtitle")}</div>
+              <div className="title-lg">{t("identity.title")} <InfoTip label={t("identity.title")}>{t("identity.subtitle")}</InfoTip></div>
               {writesLocked && (
                 <div className="callout warn sm" style={{ marginTop: 8 }}>
                   {startupNote || t("identity.syncLocked")}
@@ -573,7 +572,6 @@ export function NewIdentity() {
                     </button>
                   ))}
                 </div>
-                <div className="hint">{t("identity.platformHint")}</div>
               </div>
               <div className="grid c2">
                 <div className="field">
@@ -582,7 +580,6 @@ export function NewIdentity() {
                     tip={t("identity.nameTip")}
                   />
                   <input className="input" value={d.name} disabled={locked} onChange={(e) => onName(e.target.value)} placeholder={t("identity.namePh")} />
-                  <div className="hint">{t("identity.nameHint")}</div>
                 </div>
                 <div className="field">
                   <FieldLabel
@@ -596,7 +593,6 @@ export function NewIdentity() {
                     onChange={(e) => onEmail(e.target.value)}
                     placeholder={t("identity.emailPh")}
                   />
-                  <div className="hint">{t("identity.emailHint")}</div>
                 </div>
                 <div className="field">
                   <FieldLabel
@@ -610,7 +606,6 @@ export function NewIdentity() {
                     onChange={(e) => onGitUserName(e.target.value)}
                     placeholder={t("identity.gitUserNamePh")}
                   />
-                  <div className="hint">{t("identity.gitUserNameHint")}</div>
                 </div>
                 <div className="field">
                   <FieldLabel
@@ -624,7 +619,6 @@ export function NewIdentity() {
                     onChange={(e) => set({ user: e.target.value })}
                     placeholder={t("identity.sshUserPh")}
                   />
-                  <div className="hint">{t("identity.sshUserHint")}</div>
                 </div>
                 <div className="field">
                   <FieldLabel
@@ -638,7 +632,6 @@ export function NewIdentity() {
                     placeholder={t("identity.hostAliasPh")}
                     onChange={(e) => set({ aliasTouched: true, hostAlias: e.target.value })}
                   />
-                  <div className="hint">{t("identity.hostAliasHint")}</div>
                   {aliasClash && <div className="hint" style={{ color: "var(--red)" }}>{t("identity.aliasTaken")}</div>}
                 </div>
                 <div className="field">
@@ -653,7 +646,6 @@ export function NewIdentity() {
                     placeholder={t("identity.realHostPh")}
                     onChange={(e) => set({ hostTouched: true, realHost: e.target.value })}
                   />
-                  <div className="hint">{t("identity.realHostHint")}</div>
                 </div>
               </div>
             </div>
@@ -665,7 +657,7 @@ export function NewIdentity() {
               <div className="field">
                 <FieldLabel
                   name={t("identity.keySource")}
-                  tip={t("identity.keySourceTip")}
+                  tip={`${t("identity.keySourceTip")} ${t("identity.keySourceHint")}`}
                 />
                 <div className="choice-row">
                   <button
@@ -687,13 +679,12 @@ export function NewIdentity() {
                     <div className="muted sm">{t("identity.reuseKeyDesc")}</div>
                   </button>
                 </div>
-                <div className="hint">{t("identity.keySourceHint")}</div>
               </div>
               {d.keyMode === "new" && (
                 <div className="field">
                   <FieldLabel
                     name={t("identity.keyComment")}
-                    tip={t("identity.keyCommentTip")}
+                    tip={`${t("identity.keyCommentTip")} ${t("identity.keyCommentHint")}`}
                   />
                   <input
                     className="input"
@@ -702,9 +693,6 @@ export function NewIdentity() {
                     placeholder={t("identity.keyCommentPh")}
                     onChange={(e) => set({ commentTouched: true, keyComment: e.target.value })}
                   />
-                  <div className="hint">
-                    {t("identity.keyCommentHint")}
-                  </div>
                 </div>
               )}
               {d.keyMode === "reuse" && (
@@ -727,7 +715,6 @@ export function NewIdentity() {
                       ]}
                     />
                   )}
-                  <div className="hint">{t("identity.pickKeyHint")}</div>
                 </div>
               )}
               <div className="field">
@@ -737,7 +724,6 @@ export function NewIdentity() {
                       name={t("identity.strict")}
                       tip={t("identity.strictTip")}
                     />
-                    <div className="hint">{t("identity.strictHint")}</div>
                   </div>
                   <button
                     type="button"
@@ -765,7 +751,6 @@ export function NewIdentity() {
                   tip={t("identity.pubKeyTip")}
                 />
                 <div className="code">{publicKey || t("identity.noPub")}</div>
-                <div className="hint">{t("identity.pubHint")}</div>
               </div>
               <div className="row" style={{ flexWrap: "wrap" }}>
                 <button className="btn" onClick={copyPub} disabled={!publicKey}>
@@ -856,7 +841,7 @@ export function NewIdentity() {
                   tip={t("identity.connVerifyTip")}
                 />
                 <div className="muted">{t("identity.willRun", { alias: d.hostAlias || t("identity.aliasFallback") })}</div>
-                <div className="hint">{t("identity.verifyHint")}</div>
+                <div className="hint">{t("identity.verifyEffect")}</div>
               </div>
               <div className="row">
                 <button className="btn primary" disabled={busy} onClick={verify}>
@@ -893,7 +878,6 @@ export function NewIdentity() {
                   value={d.ownersText}
                   onChange={(e) => set({ ownersText: e.target.value })}
                 />
-                <div className="hint">{t("identity.ownersHint")}</div>
               </div>
               {asPatProvider(d.platform) && (
                 <div>

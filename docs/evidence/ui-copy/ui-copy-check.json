@@ -1,0 +1,32 @@
+{
+  "at": "2026-12-02T22:57:58.792Z",
+  "scope": "Actual React UI, isolated synthetic IPC, no native or cloud validation",
+  "results": [
+    "help hover/keyboard: default hidden, toggle, outside, one at a time, viewport",
+    "help touch: default hidden, toggle, outside, one at a time, viewport",
+    "settings 980px zh light: help, no duplicate hint, layout and sections",
+    "settings 840px en dark: help, no duplicate hint, layout and sections",
+    "settings 390px zh light: help, no duplicate hint, layout and sections",
+    "settings 320px en dark: help, no duplicate hint, layout and sections",
+    "overview: rendered real page, concise header, usable actions, no overflow",
+    "accounts: rendered real page, concise header, usable actions, no overflow",
+    "totp: rendered real page, concise header, usable actions, no overflow",
+    "files: rendered real page, concise header, usable actions, no overflow",
+    "notes: rendered real page, concise header, usable actions, no overflow",
+    "tools: rendered real page, concise header, usable actions, no overflow",
+    "password: rendered real page, concise header, usable actions, no overflow",
+    "crypto: rendered real page, concise header, usable actions, no overflow",
+    "certs: rendered real page, concise header, usable actions, no overflow",
+    "beam: rendered real page, concise header, usable actions, no overflow",
+    "ssh: rendered real page, concise header, usable actions, no overflow",
+    "identity: rendered real page, concise header, usable actions, no overflow",
+    "init: rendered real page, concise header, usable actions, no overflow",
+    "unlock: rendered real page, concise header, usable actions, no overflow",
+    "mobileOverview: real mobile page layout",
+    "mobileAccounts: real mobile page layout",
+    "mobileTotp: real mobile page layout",
+    "mobileFiles: real mobile page layout",
+    "sync and backup 980px: concise headings, clear actions, credential warning retained",
+    "sync and backup 390px: concise headings, clear actions, credential warning retained"
+  ]
+}

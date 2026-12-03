@@ -10,7 +10,7 @@ import {
   setStartupAnimEnabledStored,
 } from "../lib/prefs";
 import { errMessage } from "../lib/ipc";
-import { Card } from "./common";
+import { Card, FieldLabel } from "./common";
 
 export function OnboardingSettingsCard() {
   const { t } = useTranslation();
@@ -48,8 +48,7 @@ export function OnboardingSettingsCard() {
         <div className="field">
           <div className="between">
             <div>
-              <div className="field-label">{t("onboarding.startup")}</div>
-              <div className="hint">{t("onboarding.startupSettingHint")}</div>
+              <FieldLabel name={t("onboarding.startup")} tip={t("onboarding.startupSettingHint")} />
             </div>
             <button
               type="button"
@@ -79,7 +78,6 @@ export function OnboardingSettingsCard() {
             {t("onboarding.reopen")}
           </button>
         </div>
-        <div className="hint">{t("onboarding.reopenHint")}</div>
         {error && (
           <div role="alert" className="callout danger">
             {error}

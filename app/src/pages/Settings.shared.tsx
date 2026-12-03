@@ -48,7 +48,7 @@ import {
   UNLOCK_ANIM_STYLES,
 } from "../lib/prefs";
 import { clampMaskKeep, MAX_MASK_KEEP, MIN_MASK_KEEP } from "../shared/maskAccount";
-import { PageHead, Card, FieldLabel, Badge, ErrorDialog } from "../ui/common";
+import { PageHead, Card, FieldLabel, Badge, ErrorDialog, InfoTip } from "../ui/common";
 import { UpdateNotesDialog } from "../ui/UpdateNotesDialog";
 import { PatGuideDialog } from "../ui/PatGuideDialog";
 import { ReauthDialog } from "../ui/ReauthDialog";
@@ -221,11 +221,9 @@ export function GithubPatSettings({ writesLocked }: { writesLocked: boolean }) {
           onConfirm={(pw) => reauth(pw)}
         />
       )}
-      <div className="muted" style={{ fontSize: 12 }}>
-        {t(`pat.cardHint.${provider}`)}
-      </div>
+
       <div className="field">
-        <label className="field-label">{t("pat.platformLabel")}</label>
+        <FieldLabel name={t("pat.platformLabel")} tip={t(`pat.cardHint.${provider}`)} />
         <div className="row" style={{ flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <OptionSelect
             title={t("pat.platformLabel")}
@@ -460,9 +458,6 @@ export function GhCliSettings() {
     <div className="stack" id="setting-gh-cli">
       <ErrorDialog message={err} onClose={() => setErr("")} />
       {msg && <div className="callout info">{msg}</div>}
-      <div className="muted" style={{ fontSize: 12 }}>
-        {t("ghCli.hint")}
-      </div>
       <div className="kv">
         <span className="muted">{t("ghCli.status")}</span>
         <span>
@@ -531,18 +526,16 @@ export function ClipboardWatchField() {
 
   return (
     <div className="field" id="setting-clipboard-watch">
-      <FieldLabel name={t("settings.clipWatch")} tip={t("settings.clipWatchTip")} />
-      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
-        {t("settings.clipWatchHint")}
-      </div>
+      <FieldLabel name={t("settings.clipWatch")} tip={`${t("settings.clipWatchTip")} ${t("settings.clipWatchHint")}`} />
       <label className="row" style={{ gap: 8, cursor: busy ? "wait" : "pointer" }}>
         <input
           type="checkbox"
           checked={on}
+          aria-label={t("settings.clipWatch")}
           disabled={busy}
           onChange={(e) => void toggle(e.target.checked)}
         />
-        <span>{on ? t("settings.clipWatchOn") : t("settings.clipWatchOff")}</span>
+        <span>{on ? t("common.on") : t("common.off")}</span>
       </label>
     </div>
   );
@@ -765,9 +758,8 @@ export function NetworkProxyCard() {
             <div>
               <FieldLabel
                 name={t("proxy.enable")}
-                tip={t("proxy.enableTip")}
+                tip={`${t("proxy.enableTip")} ${t("proxy.hint")}`}
               />
-              <div className="hint">{t("proxy.hint")}</div>
             </div>
             <button
               type="button"
@@ -1138,7 +1130,6 @@ export function AboutUpdateCard() {
             <div className="between">
               <div>
                 <FieldLabel name={t("update.autoCheck")} tip={t("update.autoTip")} />
-                <div className="hint">{t("update.autoHint")}</div>
               </div>
               <button
                 type="button"
@@ -1172,14 +1163,13 @@ export function AboutUpdateCard() {
           {kind === "github" ? (
             <>
               <div className="field">
-                <label className="field-label">{t("update.repo")}</label>
+                <FieldLabel name={t("update.repo")} tip={t("update.repoHint", { repo: DEFAULT_UPDATE_REPO })} />
                 <input
                   className="input mono"
                   placeholder={DEFAULT_UPDATE_REPO}
                   value={repo}
                   onChange={(e) => setRepo(e.target.value)}
                 />
-                <div className="hint">{t("update.repoHint", { repo: DEFAULT_UPDATE_REPO })}</div>
               </div>
               <div className="field">
                 <div className="between">
@@ -1195,14 +1185,13 @@ export function AboutUpdateCard() {
             </>
           ) : (
             <div className="field">
-              <label className="field-label">{t("update.manifestUrl")}</label>
+              <FieldLabel name={t("update.manifestUrl")} tip={t("update.manifestHint")} />
               <input
                 className="input mono"
                 placeholder="https://mirror.example.com/latest.json"
                 value={manifestUrl}
                 onChange={(e) => setManifestUrl(e.target.value)}
               />
-              <div className="hint">{t("update.manifestHint")}</div>
             </div>
           )}
 
@@ -1260,7 +1249,7 @@ export function ScreenshotSetting({
   const { t } = useTranslation();
   return (
     <div className="stack" id="setting-allow-screenshots">
-      <div className="muted">{t(screenshotHintKey(capability))}</div>
+      {capability !== "exclude" && <div className="callout warn">{t(screenshotHintKey(capability))}</div>}
       <div className="field">
         <FieldLabel name={t("settings.screenshotAllow")} tip={t("settings.screenshotAllowTip")} />
         <label className="row" style={{ marginTop: 4, gap: 8 }}>
@@ -1268,9 +1257,10 @@ export function ScreenshotSetting({
             type="checkbox"
             disabled={busy}
             checked={allow}
+            aria-label={t("settings.screenshotAllow")}
             onChange={(e) => onToggle(e.target.checked)}
           />
-          <span className="hint">{t("settings.screenshotAllowHint")}</span>
+          <span>{allow ? t("common.on") : t("common.off")}</span>
         </label>
       </div>
     </div>
@@ -1330,6 +1320,7 @@ export function SecurityChecklistCard({
   return (
     <Card
       title={t("security.checklist")}
+      help={t("security.checklistHelp")}
       actions={
         <button type="button" className="btn ghost sm" disabled={busy} onClick={load}>
           <RefreshCw size={13} className={busy ? "animate-spin" : ""} style={{ marginRight: 3 }} />
@@ -1353,11 +1344,6 @@ export function SecurityChecklistCard({
           </div>
         )}
 
-        <div className="callout info" style={{ fontSize: 12 }}>
-          <div>{t("security.intro1")}</div>
-          <div style={{ marginTop: 6 }}>{t("security.intro2")}</div>
-          <div style={{ marginTop: 6 }}>{t("security.intro3")}</div>
-        </div>
 
         {todos.length === 0 && list && (
           <div className="muted" style={{ fontSize: 12 }}>
@@ -1557,7 +1543,7 @@ export function SettingsView() {
 
   return (
     <div className="stack-lg">
-      <PageHead title={t("settings.title")} desc={t("settings.desc")} />
+      <PageHead title={t("settings.title")} />
 
       <ErrorDialog message={err} onClose={() => setErr("")} />
       {msg && <div className="callout info">{msg}</div>}
@@ -1624,7 +1610,6 @@ export function SettingsView() {
                               }}
                             />
                           </div>
-                          <div className="muted sm">{t(`theme.options.${opt.id}.desc`)}</div>
                         </button>
                       );
                     })}
@@ -1637,7 +1622,6 @@ export function SettingsView() {
                   <div className="between">
                     <div>
                       <FieldLabel name={t("settings.notesAutoSave")} tip={t("settings.notesAutoSaveTip")} />
-                      <div className="hint">{t("settings.notesAutoSaveHint")}</div>
                     </div>
                     <button
                       type="button"
@@ -1660,9 +1644,6 @@ export function SettingsView() {
                         name={t("settings.unlockAnim")}
                         tip={t("settings.unlockAnimTip")}
                       />
-                      <div className="hint">
-                        {t("settings.unlockAnimHintDesktop")}
-                      </div>
                     </div>
                     <button
                       type="button"
@@ -1740,9 +1721,6 @@ export function SettingsView() {
                                   {t("settings.tryLook")}
                                 </button>
                               </div>
-                              <div style={{ fontSize: 11, color: "var(--text-3)", lineHeight: 1.4 }}>
-                                {t(`anim.${st.id}.desc`)}
-                              </div>
                             </div>
                           );
                         })}
@@ -1761,11 +1739,7 @@ export function SettingsView() {
                           name={t("settings.launchAtLogin")}
                           tip={t("settings.launchTip")}
                         />
-                        <div className="hint">
-                          {status?.launchAtLoginSupported === false
-                            ? t("settings.launchUnsupported")
-                            : t("settings.launchHint")}
-                        </div>
+                        {status?.launchAtLoginSupported === false && <div className="hint">{t("settings.launchUnsupported")}</div>}
                       </div>
                       <button
                         type="button"
@@ -1823,7 +1797,6 @@ export function SettingsView() {
                   <div className="between">
                     <div>
                       <FieldLabel name={t("settings.maskAccount")} tip={t("settings.maskAccountTip")} />
-                      <div className="hint">{t("settings.maskAccountHint")}</div>
                     </div>
                     <button
                       type="button"
@@ -1838,7 +1811,6 @@ export function SettingsView() {
                 </div>
                 <div className="field" style={{ marginTop: 12 }}>
                   <FieldLabel name={t("settings.maskAccountKeep")} tip={t("settings.maskAccountKeepTip")} />
-                  <div className="hint">{t("settings.maskAccountKeepHint")}</div>
                   <div className="row" style={{ marginTop: 8, maxWidth: 160 }}>
                     <input
                       className="input"
@@ -1878,9 +1850,6 @@ export function SettingsView() {
                         {t("settings.saveSetting")}
                       </button>
                     </div>
-                    <div className="hint" style={{ marginTop: 4 }}>
-                      {t("settings.graceHint")}
-                    </div>
                   </div>
                   {status?.graceActive && status.graceExpiresAt && (
                     <div className="callout info" style={{ marginTop: 4 }}>
@@ -1895,11 +1864,8 @@ export function SettingsView() {
                 </div>
               </Card>
 
-              <Card title={t("settings.bioTitle")}>
+              <Card title={t("settings.bioTitle")} help={t("settings.bioIntro")}>
                 <div className="stack">
-                  <div className="muted">
-                    {t("settings.bioIntro")}
-                  </div>
                   {!bio?.available && (
                     <div className="callout warn" style={{ marginTop: 4 }}>
                       {t("settings.bioUnavailable")}
@@ -1947,7 +1913,6 @@ export function SettingsView() {
                     )}
                     {bio?.enabled && (
                       <div className="row" style={{ marginTop: 4 }}>
-                        <span className="hint">{t("settings.bioEnabledHint")}</span>
                         <button
                           type="button"
                           className="btn ghost sm"
@@ -1978,6 +1943,7 @@ export function SettingsView() {
                         type="checkbox"
                         disabled={!bio?.enabled || busy}
                         checked={!!bio?.revealEnabled}
+                        aria-label={t("settings.bioReveal")}
                         onChange={async (e) => {
                           setBusy(true);
                           try {
@@ -1990,7 +1956,6 @@ export function SettingsView() {
                           }
                         }}
                       />
-                      <span className="hint">{t("settings.bioRevealDefault")}</span>
                     </label>
                   </div>
                   <div className="field">
@@ -2000,6 +1965,7 @@ export function SettingsView() {
                         type="checkbox"
                         disabled={!bio?.enabled || busy}
                         checked={!!bio?.revealSecret}
+                        aria-label={t("settings.bioExport")}
                         onChange={async (e) => {
                           setBusy(true);
                           try {
@@ -2041,9 +2007,8 @@ export function SettingsView() {
                 />
               </Card>
 
-              <Card title={t("settings.revealTitle")}>
+              <Card title={t("settings.revealTitle")} help={t("settings.revealIntro")}>
                 <div className="stack">
-                  <div className="muted">{t("settings.revealIntro")}</div>
                   <div className="field" id="setting-reveal-grace">
                     <FieldLabel name={t("settings.revealGrace")} tip={t("settings.revealGraceTip")} />
                     <div className="row" style={{ marginTop: 4 }}>
@@ -2194,10 +2159,7 @@ export function SettingsView() {
                     <span>{t("settings.wsMinutes", { n: status?.autoLockMinutes ?? 0 })}</span>
                   </div>
                   <div className="kv" id="setting-lock-on-sleep">
-                    <span className="muted">{t("settings.wsSleepLock")}</span>
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      {t("settings.wsSleepLockHint")}
-                    </span>
+                    <span className="field-label">{t("settings.wsSleepLock")}<InfoTip label={t("settings.wsSleepLock")}>{t("settings.wsSleepLockHint")}</InfoTip></span>
                   </div>
                 </div>
               </Card>
@@ -2207,16 +2169,13 @@ export function SettingsView() {
               </Card>
 
               {!isMobilePlatform() && (
-                <Card title={t("ghCli.title")}>
+                <Card title={t("ghCli.title")} help={t("ghCli.hint")}>
                   <GhCliSettings />
                 </Card>
               )}
 
               <Card title={t("settings.backupTitle")}>
                 <div className="stack">
-                  <div className="muted" style={{ fontSize: 12 }}>
-                    {t("settings.backupIntro")}
-                  </div>
                   <div>
                     <button
                       type="button"

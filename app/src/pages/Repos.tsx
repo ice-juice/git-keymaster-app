@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Pencil, Trash2, X, Plus, FolderGit2, Download } from "lucide-react";
 import { api, errMessage, type Identity, type ManagedRepoView } from "../lib/ipc";
-import { PageHead, Card, Empty, Badge } from "../ui/common";
+import { PageHead, Card, Empty, Badge, InfoTip } from "../ui/common";
 import { OptionSelect } from "../ui/OptionSelect";
 import { useApp } from "../store";
 import { ClonePage } from "./Clone";
@@ -140,7 +140,7 @@ export function Repos() {
     <div className="stack-lg">
       <PageHead
         title={t("repos.title")}
-        desc={t("repos.desc")}
+        note={<InfoTip label={t("repos.title")}>{t("repos.desc")}</InfoTip>}
         actions={
           <div className="row" style={{ gap: 6, alignItems: "center" }}>
             <div

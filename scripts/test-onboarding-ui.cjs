@@ -11,7 +11,7 @@ const { chromium } = require(
     ),
 );
 const url = process.env.GKM_UI_URL || "http://127.0.0.1:5173";
-const out = path.resolve("docs/design/first-run-onboarding/implementation");
+const out = path.resolve(process.env.GKM_UI_OUT || "docs/design/first-run-onboarding/implementation");
 fs.mkdirSync(out, { recursive: true });
 const prefs = {
   theme: "light",

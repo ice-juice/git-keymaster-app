@@ -204,7 +204,7 @@ function AccountsMobileList({ m }: { m: AccountsModel }) {
   }, [menu]);
 
   if (m.platforms.length === 0) {
-    return <Empty text={m.q ? t("accounts.emptySearch") : t("accounts.emptyMobile")} />;
+    return <Empty text={m.q ? t("accounts.emptySearch") : t("accounts.emptyMobile")} action={!m.q && <button type="button" className="btn primary" disabled={m.writesLocked} onClick={() => m.setEditor({})}>{t("pages.addAccount")}</button>} />;
   }
 
   return (
@@ -406,7 +406,7 @@ export function AccountsMobile() {
         query={m.q}
         onQueryChange={m.setQ}
         placeholder={t("accounts.searchShort")}
-        addLabel={t("pages.add")}
+        addLabel={t("pages.addAccount")}
         addDisabled={m.writesLocked}
         onAdd={() => m.setEditor({})}
       />

@@ -225,7 +225,7 @@ export function ClonePage({
 
   return (
     <div className="stack-lg">
-      {!embedded && <PageHead title={t("clone.title")} desc={t("clone.desc")} />}
+      {!embedded && <PageHead title={t("clone.title")} />}
       {err && <div className="err-text">{err}</div>}
       {msg && <div className="callout good">{msg}</div>}
 

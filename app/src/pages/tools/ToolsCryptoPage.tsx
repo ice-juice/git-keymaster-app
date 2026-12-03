@@ -5,7 +5,7 @@ import { md5, sha1Hex, sha256Hex } from "../../shared/hash";
 import { packJsSource, unpackJsSource } from "../../shared/jsPack";
 import { generateRsaPem, type RsaModulus, type RsaPemPair } from "../../shared/rsaKeygen";
 import { symDecrypt, symEncrypt, type SymAlgo } from "../../shared/symmetricCrypto";
-import { Card } from "../../ui/common";
+import { Card, FieldLabel } from "../../ui/common";
 import { CopyField, ToolSubPage } from "./ToolsShared";
 
 type CryptoTab = "sym" | "base64" | "hash" | "js" | "rsa";
@@ -102,7 +102,6 @@ function SymPanel() {
 
   return (
     <div className="stack">
-      <p className="muted sm">{t("tools.symHint")}</p>
       <div className="field">
         <label className="field-label">{t("tools.cryptoAlgo")}</label>
         <select className="input" value={algo} onChange={(e) => setAlgo(e.target.value as SymAlgo)}>
@@ -134,7 +133,7 @@ function SymPanel() {
         </button>
       </div>
       <div className="field">
-        <label className="field-label">{t("tools.cryptoKey")}</label>
+        <FieldLabel name={t("tools.cryptoKey")} tip={t("tools.symHint")} />
         <input className="input" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
       </div>
       <div className="field">
@@ -227,9 +226,8 @@ function JsPanel() {
 
   return (
     <div className="stack">
-      <p className="muted sm">{t("tools.jsHint")}</p>
       <div className="field">
-        <label className="field-label">{t("tools.jsSource")}</label>
+        <FieldLabel name={t("tools.jsSource")} tip={t("tools.jsHint")} />
         <textarea className="input mono" rows={5} value={source} onChange={(e) => setSource(e.target.value)} />
       </div>
       <button type="button" className="btn primary" onClick={encode}>
@@ -270,9 +268,8 @@ function RsaPanel() {
 
   return (
     <div className="stack">
-      <p className="muted sm">{t("home.rsaHint")}</p>
       <div className="field">
-        <label className="field-label">{t("home.rsaBits")}</label>
+        <FieldLabel name={t("home.rsaBits")} tip={t("home.rsaHint")} />
         <select className="input" value={bits} onChange={(e) => setBits(Number(e.target.value) as RsaModulus)}>
           <option value={2048}>2048</option>
           <option value={4096}>4096</option>
@@ -308,7 +305,7 @@ export function ToolsCryptoPage() {
   ];
 
   return (
-    <ToolSubPage title={t("home.toolCrypto")} desc={t("tools.cryptoDesc")}>
+    <ToolSubPage title={t("home.toolCrypto")}>
       <Card>
         <div className="stack">
           <div className="view-switcher tools-crypto-tabs" role="tablist" aria-label={t("home.cryptoType")}>

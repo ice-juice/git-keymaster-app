@@ -472,8 +472,8 @@ export function ToolsFileBeamPage() {
   const recvPct = Math.round(recvProgress.ratio * 100);
 
   return (
-    <ToolSubPage title={t("tools.fileBeamTitle")} desc={t("tools.fileBeamDesc")}>
-      <Card title={t("tools.fileBeamTitle")}>
+    <ToolSubPage title={t("tools.fileBeamTitle")}>
+      <Card>
         <div className="tools-beam-fit">
           <div className="view-switcher" role="tablist" aria-label={t("tools.fileBeamTitle")}>
             <button

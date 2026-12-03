@@ -116,23 +116,11 @@ export function UnlockView() {
     setGate(next);
   }
 
-  const subtitle =
-    gate === "recovery"
-      ? t("unlock.subtitleRecovery")
-      : gate === "bio"
-        ? t("unlock.subtitleBio", { name: bioName })
-        : fingerprintReady
-          ? t("unlock.subtitlePasswordOrBio", { name: bioName })
-          : t("unlock.subtitlePassword");
-
   return (
     <div className="unlock-stage" ref={stageRef}>
       <div className="unlock-card">
         <AppLogo size={46} style={{ margin: "0 auto 10px" }} />
-        <div className="title-lg">{t("unlock.title")}</div>
-        <div className="muted" style={{ marginBottom: 18 }}>
-          {subtitle}
-        </div>
+        <div className="title-lg" style={{ marginBottom: 18 }}>{t("unlock.title")}</div>
 
         {gate === "bio" && (
           <div className="unlock-bio">
@@ -160,6 +148,7 @@ export function UnlockView() {
                 className="input"
                 type="password"
                 placeholder={t("unlock.passwordPh")}
+                aria-label={t("unlock.passwordPh")}
                 value={pw}
                 autoFocus
                 onFocus={revealUnlockField}
@@ -174,6 +163,7 @@ export function UnlockView() {
               <textarea
                 className="input mono"
                 placeholder={t("unlock.recoveryPh")}
+                aria-label={t("unlock.recoveryPh")}
                 value={recovery}
                 autoFocus
                 onFocus={revealUnlockField}

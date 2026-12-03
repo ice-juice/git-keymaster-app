@@ -223,7 +223,7 @@ export function FilesTable({ m }: { m: FilesModel }) {
 
 export function FilesEmpty({ m }: { m: FilesModel }) {
   const { t } = useTranslation();
-  return <Empty icon="🗄️" text={m.q ? t("files.emptySearch") : t("files.emptyDesktop")} />;
+  return <Empty icon="🗄️" text={m.q ? t("files.emptySearch") : t("files.emptyDesktop")} action={!m.q && <button type="button" className="btn primary" disabled={m.writesLocked || m.busy} onClick={() => void m.startUpload()}>{t("pages.filesUpload")}</button>} />;
 }
 
 export function FileEditModal({ m }: { m: FilesModel }) {

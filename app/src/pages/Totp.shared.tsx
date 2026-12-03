@@ -134,7 +134,7 @@ export function TotpEmpty({ m, mobile }: { m: TotpModel; mobile?: boolean }) {
       : t("totp.empty");
   return (
     <div className="totp-empty">
-      <Empty icon={hasFilter ? "🔎" : "⏳"} text={text} />
+      <Empty icon={hasFilter ? "🔎" : "⏳"} text={text} action={!hasFilter && <button type="button" className="btn primary" disabled={m.writesLocked || m.busy} onClick={() => m.setEditor({})}>{t("totp.manualAdd")}</button>} />
       {hasFilter && (
         <button type="button" className="btn sm" onClick={m.clearFilters}>
           {t("totp.clearFilters")}
@@ -279,8 +279,8 @@ export function TotpPlatformGroups({
                   type="button"
                   className={mobile ? "m-totp-platform-add" : "btn sm"}
                   disabled={m.writesLocked}
-                  title={t("pages.add")}
-                  aria-label={t("pages.add")}
+                  title={t("pages.addTotp")}
+                  aria-label={t("pages.addTotp")}
                   onClick={() =>
                     m.setEditor({
                       issuer: g.name || "",
@@ -291,7 +291,7 @@ export function TotpPlatformGroups({
                   }
                 >
                   <Plus size={mobile ? 16 : 12} aria-hidden />
-                  {!mobile && t("pages.add")}
+                  {!mobile && t("pages.addTotp")}
                 </button>
               </div>
             </HeaderTag>

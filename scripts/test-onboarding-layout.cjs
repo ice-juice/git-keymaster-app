@@ -9,7 +9,7 @@ const { chromium } = require(
     ),
 );
 const { open, fixture, settled } = require("./test-onboarding-ui.cjs");
-const out = path.resolve("docs/design/first-run-onboarding/ui-refinement");
+const out = path.resolve(process.env.GKM_UI_OUT || "docs/design/first-run-onboarding/ui-refinement");
 fs.mkdirSync(out, { recursive: true });
 async function rect(page, selector) {
   return page.locator(selector).boundingBox();
@@ -126,7 +126,7 @@ async function checkLayout(page, label) {
             const block = animations.nth(i);
             await block.getByRole("checkbox").uncheck();
             await settled(page);
-            for (const b of await block.locator("button").all())
+            for (const b of await block.locator(".ob-preview, .ob-styles button").all())
               assert(
                 await b.isDisabled(),
                 `${label}: disabled animation still has enabled controls`,

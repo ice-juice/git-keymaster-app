@@ -10,7 +10,6 @@ import { useTranslation } from "react-i18next";
 import {
   Fingerprint,
   KeyRound,
-  Monitor,
   Play,
   ShieldCheck,
 } from "lucide-react";
@@ -25,6 +24,7 @@ import { prefersReducedMotion } from "../lib/prefs";
 import { isAndroid } from "../lib/platform";
 import UnlockAnimation from "../ui/UnlockAnimation";
 import { StartupAnimation } from "../ui/StartupAnimation";
+import { InfoTip } from "../ui/common";
 import "./Onboarding.css";
 
 export function Onboarding({
@@ -261,32 +261,33 @@ export function Onboarding({
     hint?: string,
     extraDisabled = false,
   ) => (
-    <label className="ob-toggle">
-      <input
-        type="checkbox"
-        checked={!!draft[key]}
-        disabled={disabled || extraDisabled}
-        onChange={(e) => change(key, e.target.checked as never)}
-      />
-      <span>
+    <div className="ob-toggle">
+      <label className="ob-toggle-control">
+        <input
+          type="checkbox"
+          checked={!!draft[key]}
+          disabled={disabled || extraDisabled}
+          onChange={(e) => change(key, e.target.checked as never)}
+        />
         <strong>{tr(title)}</strong>
-        {hint && <small>{tr(hint)}</small>}
-      </span>
-    </label>
+      </label>
+      {hint && <InfoTip label={tr(title)}>{tr(hint)}{key === "screenProtection" && server.capability === "exclude" ? ` ${tr("captureLimit")}` : ""}</InfoTip>}
+    </div>
   );
   const select = (
     key: "autoLockMinutes" | "clipboardClearSeconds" | "revealGraceMinutes",
     title: string,
     values: number[],
     zero: string,
-    hint: string,
+    hint?: string,
   ) => (
-    <label className="ob-setting">
-      <span>
-        <strong>{tr(title)}</strong>
-        <small>{tr(hint)}</small>
+    <div className="ob-setting">
+      <span className="ob-setting-name">
+        <label htmlFor={`ob-${key}`}><strong>{tr(title)}</strong></label>
+        {hint && <InfoTip label={tr(title)}>{tr(hint)}</InfoTip>}
       </span>
       <select
+        id={`ob-${key}`}
         aria-label={tr(title)}
         value={draft[key]}
         disabled={disabled}
@@ -303,7 +304,7 @@ export function Onboarding({
           </option>
         ))}
       </select>
-    </label>
+    </div>
   );
   const summary: [string, ReactNode][] = [
     ["theme", tr(draft.theme)],
@@ -348,6 +349,7 @@ export function Onboarding({
       <aside className="ob-sidebar">
         <h2>
           <KeyRound size={20} /> {tr("title")}
+          <InfoTip label={tr("title")}>{tr("device")}</InfoTip>
         </h2>
         <nav aria-label={tr("firstRun")}>
           {["experience", "security", "confirm"].map((label, index) => (
@@ -363,10 +365,6 @@ export function Onboarding({
             </button>
           ))}
         </nav>
-        <p>
-          <Monitor size={16} />
-          {tr("device")}
-        </p>
       </aside>
       <div className="ob-main">
         <header>
@@ -376,7 +374,6 @@ export function Onboarding({
           <h1>
             {tr(["experienceTitle", "securityTitle", "confirmTitle"][step])}
           </h1>
-          <p>{tr(["experienceHint", "securityHint", "confirmHint"][step])}</p>
         </header>
         <div
           className="ob-content"
@@ -460,7 +457,7 @@ export function Onboarding({
                   data-enabled={draft.unlockAnimation}
                 >
                   <div className="ob-animation-heading">
-                    {toggle("unlockAnimation", "unlock", "unlockHint")}
+                    {toggle("unlockAnimation", "unlock")}
                     <button
                       className="btn ob-preview"
                       type="button"
@@ -494,7 +491,6 @@ export function Onboarding({
                     ))}
                   </div>
                 </div>
-                <p className="ob-hint">{tr("motionHint")}</p>
               </div>
               {server.launchAtLoginSupported && (
                 <details>
@@ -520,15 +516,13 @@ export function Onboarding({
                     ? tr("unsupported")
                     : tr("recommended")}
                 </span>
+                {server.capability === "overlay" && <p className="ob-hint">{tr("overlayLimit")}</p>}
                 {!pending && (
                   <p className="ob-capture-state">
                     {tr(
                       `capture${server.allowScreenshots ? "Off" : "On"}${draft.screenProtection ? "On" : "Off"}`,
                     )}
                   </p>
-                )}
-                {server.capability === "exclude" && (
-                  <p className="ob-hint">{tr("captureLimit")}</p>
                 )}
               </div>
               <div className="ob-card">
@@ -537,12 +531,10 @@ export function Onboarding({
                   "idle",
                   [1, 5, 15, 30, 0],
                   "neverLock",
-                  "idleHint",
                 )}
                 {toggle(
                   "lockOnSleep",
                   server.screenLockDetectable ? "sleep" : "sleepOnly",
-                  "sleepHint",
                 )}
                 {select(
                   "clipboardClearSeconds",

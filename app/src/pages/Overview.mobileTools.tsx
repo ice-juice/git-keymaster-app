@@ -319,47 +319,40 @@ export function OverviewMobileTools() {
     navigate(".", { replace: true, state: null });
   }, [location.state, navigate]);
 
-  const cards: { id: ToolId; title: string; desc: string; icon: ReactNode }[] = [
+  const cards: { id: ToolId; title: string; icon: ReactNode }[] = [
     {
       id: "password",
       title: t("home.toolPassword"),
-      desc: t("home.toolPasswordDesc"),
       icon: <Sparkles size={18} />,
     },
     {
       id: "crypto",
       title: t("home.toolCrypto"),
-      desc: t("home.toolCryptoDesc"),
       icon: <Hash size={18} />,
     },
     {
       id: "qr",
       title: t("home.toolQr"),
-      desc: t("home.toolQrDesc"),
       icon: <QrCode size={18} />,
     },
     {
       id: "certs",
       title: t("tools.certsTitle"),
-      desc: t("tools.certsDesc"),
       icon: <ShieldCheck size={18} />,
     },
     {
       id: "filebeam",
       title: t("tools.fileBeamTitle"),
-      desc: t("tools.fileBeamDesc"),
       icon: <ScanLine size={18} />,
     },
     {
       id: "locker",
       title: t("tools.lockerTitle"),
-      desc: t("tools.lockerDesc"),
       icon: <PackageOpen size={18} />,
     },
     {
       id: "ssh",
       title: t("tools.sshTitle"),
-      desc: t("tools.sshCardDesc"),
       icon: <KeyRound size={18} />,
     },
   ];
@@ -372,7 +365,6 @@ export function OverviewMobileTools() {
           <button key={card.id} type="button" className={`m-tool-card tone-${card.id}`} onClick={() => setOpen(card.id)}>
             <span className="m-tool-card-icon">{card.icon}</span>
             <span className="m-tool-card-title">{card.title}</span>
-            <span className="m-tool-card-desc">{card.desc}</span>
           </button>
         ))}
       </div>

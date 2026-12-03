@@ -1,4 +1,5 @@
 {
+  "overlayLimit": "iOS cannot block screenshots; protection only hides the app switcher preview.",
   "title": "Make it yours",
   "device": "Preferences for this device. Create or restore your workspace next.",
   "skipAnimation": "Skip animation",
@@ -18,7 +19,7 @@
   "dark": "Soft dark",
   "navy": "Deep navy",
   "startup": "Play a brief startup animation",
-  "startupHint": "A lightweight transition, starting on the next launch.",
+  "startupHint": "Takes effect at next launch; skipped when Reduce Motion is enabled.",
   "unlock": "Play an animation after unlocking",
   "unlockStyle": "Unlock animation style",
   "unlockHint": "Disabling animation does not change verification.",

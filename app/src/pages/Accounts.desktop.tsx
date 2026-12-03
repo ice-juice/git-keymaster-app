@@ -20,7 +20,6 @@ export function AccountsDesktop() {
     <div className="stack-lg">
       <PageHead
         title={t("pages.accountsTitle")}
-        desc={t("pages.accountsDesc")}
         note={
           <SecurityNote>
             <span>

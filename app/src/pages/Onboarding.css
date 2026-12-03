@@ -142,6 +142,8 @@
   flex: 1;
   min-width: 0;
 }
+.ob-toggle-control { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
+.ob-setting-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ob-preview {
   flex-shrink: 0;
 }
@@ -242,7 +244,7 @@
 .ob-card.ob-animation-card { margin-top: 12px; }
 .ob-toggle {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 11px;
   padding: 14px 0;
 }

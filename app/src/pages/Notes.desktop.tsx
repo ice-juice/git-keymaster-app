@@ -106,7 +106,6 @@ export function NotesDesktop() {
         <div className="notes-page-chrome-inner" ref={chromeInnerRef}>
           <PageHead
             title={t("pages.notesTitle")}
-            desc={t("pages.notesDesc")}
             note={
               <SecurityNote>
                 <span>

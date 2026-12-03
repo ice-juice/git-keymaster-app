@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errMessage, type ConfigView } from "../lib/ipc";
-import { PageHead, Card, Empty, Badge } from "../ui/common";
+import { PageHead, Card, Empty, Badge, InfoTip } from "../ui/common";
 import { useApp } from "../store";
 
 export function ConfigPage() {
@@ -33,7 +33,7 @@ export function ConfigPage() {
     <div className="stack-lg">
       <PageHead
         title={t("config.title")}
-        desc={t("config.desc")}
+        note={<InfoTip label={t("config.title")}>{t("config.desc")}</InfoTip>}
         actions={
           <div className="row" style={{ gap: 6 }}>
             <button

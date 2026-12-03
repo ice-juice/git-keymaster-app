@@ -283,6 +283,12 @@ html[data-platform="mobile"] .s3-guide-tabs { grid-template-columns: 1fr 1fr; }
 
 /* 页头竖排 / 网格单列 / 分组 tab 横向滑动 等紧凑细节 */
 html[data-platform="mobile"] { letter-spacing: 0.01em; } /* 安全区变量见文件顶部 html[data-platform=mobile] */
+.m-settings-help-row { display: flex; align-items: center; padding-right: 8px; border-bottom: 1px solid var(--border); }
+.m-settings-help-row:last-child { border-bottom: 0; }
+.m-settings-help-row > .m-settings-cell { flex: 1; min-width: 0; border-bottom: 0; }
+html[data-platform="mobile"] .tools-beam-param { grid-template-columns: 1fr auto; }
+html[data-platform="mobile"] .tools-beam-param span { grid-column: 1 / -1; }
+
 html[data-platform="mobile"] .page-head.is-compact {
   flex-direction: column;
   align-items: stretch;

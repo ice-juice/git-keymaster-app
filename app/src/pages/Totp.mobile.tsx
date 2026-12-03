@@ -336,7 +336,7 @@ export function TotpMobile() {
         query={m.q}
         onQueryChange={m.setQ}
         placeholder={t("totp.searchShort")}
-        addLabel={t("pages.add")}
+        addLabel={t("pages.addTotp")}
         addDisabled={m.writesLocked || m.busy || selecting}
         sheetOpen={sheetOpen}
         onSheetOpenChange={setSheetOpen}
@@ -346,7 +346,6 @@ export function TotpMobile() {
                 {
                   key: "scan",
                   label: t("totp.scanImport"),
-                  hint: t("totp.scanImportHint"),
                   icon: <Camera size={18} />,
                   onClick: () => void m.scanCamera(),
                 },
@@ -355,14 +354,12 @@ export function TotpMobile() {
           {
             key: "image",
             label: t("pages.importImage"),
-            hint: t("totp.importImageHint"),
             icon: <ImagePlus size={18} />,
             onClick: () => void m.importImage(),
           },
           {
             key: "manual",
             label: t("totp.manualAdd"),
-            hint: t("totp.manualAddHint"),
             icon: <Plus size={18} />,
             disabled: m.writesLocked,
             onClick: () => m.setEditor({}),

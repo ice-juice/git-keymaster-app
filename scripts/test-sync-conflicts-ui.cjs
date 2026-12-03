@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.LOCALAPPDATA, 'GitKeymasterDev/design-tools/node_modules/playwright-core'));
 const origin = process.env.GKM_SYNC_TEST_URL || 'http://127.0.0.1:15278';
-const out = path.resolve('docs/evidence/sync-conflicts');
+const out = path.resolve(process.env.GKM_UI_OUT || 'docs/evidence/sync-conflicts');
 fs.mkdirSync(out, { recursive: true });
 const entry = (issuer, at) => ({ id: issuer, issuer, account: 'demo@example.test', algorithm: 'SHA1', digits: 6, period: 30, sortOrder: 0, createdAt: at, updatedAt: at });
 const fixture = () => [
@@ -90,7 +90,7 @@ await import('/src/ui/syncConflictsHarness.tsx');
       await apply.click();
       await panel.waitFor({ state: 'detached' });
       await page.getByText('❌ 冲突选择已保存到本机，但云端同步未完成，请重试同步', { exact: true }).waitFor();
-      await page.getByRole('button', { name: '立即同步一次', exact: true }).click();
+      await page.getByRole('button', { name: '立即同步', exact: true }).click();
       await page.getByText('✅ 合成数据冲突已解决并同步', { exact: true }).waitFor();
       assert.equal(await page.getByText('正在读取云端清单', { exact: true }).count(), 0);
       assert.deepEqual(errors, []);

@@ -1,0 +1,26 @@
+{
+  "branch": "dev",
+  "baseCommit": "0eb3fa78ffd51e619f3a2a0751dd27dcaad3eb00",
+  "build": "passed",
+  "unitTests": {
+    "passed": 178,
+    "failed": 0
+  },
+  "lint": {
+    "errors": 0,
+    "warnings": 192,
+    "baselineWarnings": 192,
+    "addedDiagnostics": 0,
+    "removedDiagnostics": 0
+  },
+  "styleIsolation": "passed",
+  "uiCopyGroups": 26,
+  "onboardingBehaviorGroups": 14,
+  "onboardingLayouts": 7,
+  "lockerGroups": 16,
+  "syncConflictWidths": [
+    980,
+    390
+  ],
+  "scope": "Real React components with isolated synthetic IPC; browser layout and interaction checks. No native OS, real vault, cloud or installer acceptance."
+}

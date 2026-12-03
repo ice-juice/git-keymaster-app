@@ -598,7 +598,6 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
       )}
       <PageHead
         title={t("pages.syncTitle")}
-        desc={t("pages.syncDesc")}
         actions={
           compact ? (
             <div className="m-seg">
@@ -647,6 +646,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
           {/* 板块 1: 云同步状态与快速操作 */}
           <Card
             title={t("syncPage.statusTitle")}
+            help={<>{t("syncPage.statusHelp")}<br />{t("syncPage.algo")}: XChaCha20-Poly1305 (E2EE)</>}
             actions={
               <div className="flex items-center gap-2">
                 <Badge kind={statusLabel.cls}>{statusLabel.text}</Badge>
@@ -658,7 +658,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                   style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                 >
                   <RefreshCw size={12} className={loadingStatus ? "animate-spin" : ""} />
-                  {t("common.refresh")}
+                  {t("syncPage.checkStatus")}
                 </button>
               </div>
             }
@@ -714,17 +714,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                   </div>
                 </div>
               </div>
-              <div className="stat-card">
-                <div className="stat-card-title">{t("syncPage.algo")}</div>
-                <div className="stat-card-body">
-                  <div className="stat-card-val" style={{ fontSize: 15, color: "var(--accent)" }}>
-                    E2EE
-                  </div>
-                  <div className="stat-card-sub">
-                    XChaCha20-Poly1305
-                  </div>
-                </div>
-              </div>
+
             </div>
 
             {syncNotice && (
@@ -750,9 +740,6 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               onResolve={resolutions => void runSyncNow(resolutions)}
             />}
             <div className="sync-action-bar">
-              <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, flex: 1, minWidth: 180 }}>
-                {t("syncPage.statusHint")}
-              </div>
               <div className="sync-action-btns">
                 <button
                   type="button"
@@ -771,10 +758,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
           <Card title={t("syncPage.autoTitle")}>
             <div className="stack">
               <div>
-                <div style={{ fontSize: 11.5, fontWeight: 600 }}>{t("syncPage.period")}</div>
-                <div className="muted" style={{ fontSize: 11, marginTop: 1 }}>
-                  {t("syncPage.periodHint")}
-                </div>
+                <FieldLabel name={t("syncPage.period")} tip={t("syncPage.periodHint")} />
                 <div style={{ marginTop: 8, width: compact ? "100%" : 240, maxWidth: "100%" }}>
                   <OptionSelect
                     title={t("syncPage.period")}
@@ -828,8 +812,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               )}
               <div className="between" style={{ flexWrap: "wrap", gap: 8, borderTop: "1px dashed var(--border)", paddingTop: 8 }}>
                 <div>
-                  <div style={{ fontSize: 11.5, fontWeight: 600 }}>{t("syncPage.wifiOnly")}</div>
-                  <div className="muted" style={{ fontSize: 11, marginTop: 1 }}>{t("syncPage.wifiOnlyHint")}</div>
+                  <FieldLabel name={t("syncPage.wifiOnly")} tip={t("syncPage.wifiOnlyHint")} />
                 </div>
                 <button
                   type="button"
@@ -850,8 +833,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               </div>
               <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
                 <div>
-                  <div style={{ fontSize: 11.5, fontWeight: 600 }}>{t("syncPage.attachmentsManual")}</div>
-                  <div className="muted" style={{ fontSize: 11, marginTop: 1 }}>{t("syncPage.attachmentsManualHint")}</div>
+                  <FieldLabel name={t("syncPage.attachmentsManual")} tip={t("syncPage.attachmentsManualHint")} />
                 </div>
                 <button
                   type="button"
@@ -892,8 +874,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               )
             }
           >
-            <div className="callout info sm" style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span>{t("syncPage.guideHint")}</span>
+            <div className="row" style={{ marginBottom: 10 }}>
               <S3GuideButton onClick={() => setGuideOpen(true)} />
             </div>
             {compact && (
@@ -1085,7 +1066,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
 
           {/* 板块 4: 云端历史快照 (下移一个板块至存储配置下方) */}
           <Card
-            title={t("syncPage.snapsTitle")}
+            title={t("syncPage.snapsTitle")} help={t("syncPage.snapsHint")}
             actions={
               <button
                 type="button"
@@ -1099,9 +1080,6 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               </button>
             }
           >
-            <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
-              {t("syncPage.snapsHint")}
-            </div>
             {snapshots.length === 0 ? (
               <div className="muted sm">
                 {loadingSnaps ? t("syncPage.readingSnaps") : t("syncPage.noSnaps")}
@@ -1219,10 +1197,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
       {activeTab === "backup" && (
         <div className="stack-lg">
           {/* M6 本地离线加密导出 */}
-          <Card title={t("syncPage.exportTitle")}>
-            <p className="muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
-              {t("syncPage.exportHint")}
-            </p>
+          <Card title={t("syncPage.exportTitle")} help={t("syncPage.exportHint")}>
 
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>
@@ -1299,10 +1274,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
           </Card>
 
           {/* M6 本地离线备份导入 */}
-          <Card title={t("syncPage.importTitle")}>
-            <p className="muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
-              {t("syncPage.importHint")}
-            </p>
+          <Card title={t("syncPage.importTitle")} help={t("syncPage.importHint")}>
 
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>

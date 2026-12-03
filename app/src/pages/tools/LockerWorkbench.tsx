@@ -30,7 +30,7 @@ import {
   type LockerTtlChoice,
 } from "../../shared/lockerUi";
 import { formatBytes } from "../../shared/hooks/useFilesModel";
-import { ConfirmDialog } from "../../ui/common";
+import { ConfirmDialog, InfoTip } from "../../ui/common";
 import { ReauthDialog } from "../../ui/ReauthDialog";
 import { ToolSubPage } from "./ToolsShared";
 import { LockerConnectionSettings } from "./LockerConnectionSettings";
@@ -69,7 +69,7 @@ function Workbench({
   const m = useLockerWorkbench(initialVault),
     { tr } = m;
   return (
-    <ToolSubPage title={tr("title")} desc={tr("description")}>
+    <ToolSubPage title={tr("title")}>
       <div className="locker-v2">
         <input
           ref={m.fileRef}
@@ -382,7 +382,6 @@ function Home({ m }: { m: Model }) {
                     : "noItems",
               )}
             </h3>
-            <p>{tr("noItemsHint")}</p>
             {m.search ? (
               <button
                 type="button"
@@ -907,7 +906,6 @@ function Deposit({ m }: { m: Model }) {
                       />
                       <span>
                         {tr(value ? "share" : "self")}
-                        <small>{tr(value ? "shareHint" : "selfHint")}</small>
                       </span>
                     </label>
                   ))}
@@ -997,7 +995,6 @@ function Pickup({ m }: { m: Model }) {
               : "take",
           )}
         </h2>
-        <p>{tr("lookupHint")}</p>
       </div>
       {m.receiveOperation ? (
         <TaskCard
@@ -1024,9 +1021,7 @@ function Pickup({ m }: { m: Model }) {
                 </button>
               ))}
             </div>
-            <p className="locker-v2-small">
-              {tr(m.receiveType === "own" ? "ownCodeHint" : "sharedCodeHint")}
-            </p>
+            {m.receiveType === "share" && <p className="locker-v2-small">{tr("sharedCodeHint")}</p>}
             {m.receiveType === "share" && (
               <label className="field">
                 <span>{tr("shareLink")}</span>
@@ -1150,13 +1145,6 @@ function Pickup({ m }: { m: Model }) {
                     />
                     <span>
                       {tr(value === "disk" ? "localTarget" : "vaultTarget")}
-                      <small>
-                        {tr(
-                          value === "disk"
-                            ? "localTargetHint"
-                            : "vaultTargetHint",
-                        )}
-                      </small>
                     </span>
                   </label>
                 ))}
@@ -1181,7 +1169,6 @@ function Pickup({ m }: { m: Model }) {
               <div className="locker-v2-empty">
                 <Search size={28} />
                 <h3>{tr("waitLookup")}</h3>
-                <p>{tr("waitLookupHint")}</p>
               </div>
             )}
           </aside>
@@ -1415,8 +1402,7 @@ function Connections({ m }: { m: Model }) {
   return (
     <>
       <div className="locker-v2-heading">
-        <h2>{tr("connectionSettings")}</h2>
-        <p>{tr("connectionHint")}</p>
+        <h2>{tr("connectionSettings")} <InfoTip label={tr("connectionSettings")}>{tr("connectionHint")}</InfoTip></h2>
       </div>
       <div className="locker-v2-grid">
         <div className="locker-v2-stack">
@@ -1429,7 +1415,6 @@ function Connections({ m }: { m: Model }) {
                   ? tr("configured")
                   : tr("notConfigured")}
             </span>
-            <p className="locker-v2-small">{tr("encryptedStorage")}</p>
             <button
               type="button"
               className="btn"
@@ -1578,7 +1563,7 @@ function ActionConfirmation({ m }: { m: Model }) {
       detail={detail}
       tone={c.kind === "delete" ? "danger" : "default"}
       busy={m.detailBusy}
-      confirmLabel={tr("confirm")}
+      confirmLabel={tr(c.kind === "stop" ? "stopShare" : c.kind === "history" ? "clearHistory" : c.kind === "migrate" ? "migrateLegacy" : "delete")}
       onCancel={() => m.setConfirm(null)}
       onConfirm={() => void m.performConfirmed()}
     />

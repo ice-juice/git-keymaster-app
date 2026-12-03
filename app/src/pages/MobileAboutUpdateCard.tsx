@@ -244,7 +244,6 @@ export function MobileAboutUpdateCard() {
             <div className="between">
               <div>
                 <FieldLabel name={t("update.autoCheck")} tip={t("update.autoTip")} />
-                <div className="hint">{t("update.autoHint")}</div>
               </div>
               <button
                 type="button"
@@ -278,14 +277,13 @@ export function MobileAboutUpdateCard() {
           {kind === "github" ? (
             <>
               <div className="field">
-                <label className="field-label">{t("update.repo")}</label>
+                <FieldLabel name={t("update.repo")} tip={t("update.repoHint", { repo: DEFAULT_UPDATE_REPO })} />
                 <input
                   className="input mono"
                   placeholder={DEFAULT_UPDATE_REPO}
                   value={repo}
                   onChange={(e) => setRepo(e.target.value)}
                 />
-                <div className="hint">{t("update.repoHint", { repo: DEFAULT_UPDATE_REPO })}</div>
               </div>
               <div className="field">
                 <div className="between">
@@ -301,14 +299,13 @@ export function MobileAboutUpdateCard() {
             </>
           ) : (
             <div className="field">
-              <label className="field-label">{t("update.manifestUrl")}</label>
+              <FieldLabel name={t("update.manifestUrl")} tip={t("update.manifestHint")} />
               <input
                 className="input mono"
                 placeholder="https://mirror.example.com/latest.json"
                 value={manifestUrl}
                 onChange={(e) => setManifestUrl(e.target.value)}
               />
-              <div className="hint">{t("update.manifestHint")}</div>
             </div>
           )}
 
