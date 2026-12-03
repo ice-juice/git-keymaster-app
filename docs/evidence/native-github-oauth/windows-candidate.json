@@ -1,0 +1,23 @@
+{
+  "sourceCommit": "3c08296bb9985b9876425ac8ce8699723b540af5",
+  "artifact": "release/native-oauth-qa/git-keymaster-native-oauth-3c08296-debug.exe",
+  "sha256": "525e60b100c834d4622e73a9afb9d0209e4531939fde8d5cb88a5584d7a77adf",
+  "bytes": 45976064,
+  "architecture": "x86_64-pc-windows-msvc",
+  "profile": "debug",
+  "authenticodeStatus": "NotSigned",
+  "oauthClientIdConfigured": false,
+  "createdUtc": "2026-12-03T00:08:37.2157011Z",
+  "frontendIndexSha256": "bbcc4c34b45554713813955cdf2fdf1060aec97ac8e4c935326b547e3a59b581",
+  "buildCommand": "npm run tauri build -- --debug --no-bundle --config ../release/native-oauth-qa/tauri-build.json",
+  "buildOverrides": {
+    "bundle": {
+      "createUpdaterArtifacts": false
+    },
+    "build": {
+      "beforeBuildCommand": ""
+    }
+  },
+  "nativeAppLaunched": false,
+  "limitation": "Debug executable only; no installer/signing, no live OAuth, no native runtime acceptance. Frontend production build was verified separately before this command."
+}

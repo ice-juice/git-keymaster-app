@@ -74,6 +74,7 @@
 | Windows 系统凭据库 | `cargo test github_auth::secure_store::tests::native_store_roundtrip_search_delete --lib -- --ignored --exact`；[日志](evidence/native-github-oauth/windows-credential-store.log) | 显式执行 1 通过；包含真实后端 Local 属性断言 |
 | macOS 适配器编译 | `cargo check --manifest-path tools/oauth-platform-check/Cargo.toml --target aarch64-apple-darwin`；[日志](evidence/native-github-oauth/macos-adapter-check.log) | 通过，仅类型检查 |
 | 真实 React 组件浏览器测试 | `node scripts/test-github-oauth-ui.cjs`；[结果](evidence/native-github-oauth/ui-results.json) | 10 场景通过；合成 IPC，中英文，980/390 px |
+| Windows 完整应用调试构建 | Tauri `build --debug --no-bundle`；[日志](evidence/native-github-oauth/windows-build.log)、[候选清单](evidence/native-github-oauth/windows-candidate.json) | 源码 `3c08296` 构建通过，x64 PE；未签名、未打安装包、未启动程序 |
 
 完整 Rust 回归在最后的 OAuth 恢复主体去重和公钥确认指纹调整前完成；这些调整之后已重跑全部 OAuth 测试，新增去重及指纹变化场景也通过。完整套件默认跳过的两项是系统凭据库和 SSH agent 原生测试：前者随后单独通过，后者本专项未执行。保留全部结果的范围，不将不同快照的通过数相加为同一次运行结果。
 
@@ -82,6 +83,8 @@ OAuth 自动化覆盖：明确账号确认后持久化；重连选错账号/取�
 浏览器场景覆盖：中英文连接/取消/确认/断开，Client ID 缺失时禁用，系统保存失败的本地化错误且不切 PAT/gh，恢复后明确绑定与清理确认，待保存连接不能选择，公钥确认/未知结果核对，组织分页保留手工归属。截图已检查窄屏可读性；[公钥页](evidence/native-github-oauth/identity-public-key.png)、[组织导入页](evidence/native-github-oauth/identity-organizations.png)。
 
 公钥确认指纹调整后，前端生产构建、相关文件 lint、全部 10 个界面场景和 30 个 OAuth Rust 测试均通过。浏览器测试检查提交的指纹等于确认窗口所示值；Rust 使用两把不同的真实 Ed25519 公钥，证明指纹不匹配时 GitHub 请求数为零，且不创建公钥操作记录。
+
+Windows 调试候选为 `release/native-oauth-qa/git-keymaster-native-oauth-3c08296-debug.exe`，45,976,064 字节，SHA-256 为 `525e60b100c834d4622e73a9afb9d0209e4531939fde8d5cb88a5584d7a77adf`。构建复用了刚验证的前端生产输出，通过临时 Tauri 配置关闭重复前端构建和更新签名产物生成；确切配置及前端入口哈希已写入候选清单。二进制留在本地忽略目录，不提交仓库，也没有安装或运行。该候选未配置 Client ID，不能用于真实 GitHub 登录；得到测试 ID 后须重新构建。原有 `collect_blob_hashes` 未使用导入警告仍存在，构建成功不代表运行验收通过。
 
 模拟服务器证明协议处理和应用行为，不证明 GitHub 当前实际授予 scope、组织 SSO 策略、真实刷新轮换、TLS/企业代理兼容或跨平台系统凭据行为。普通日志/DTO canary 检查也不等于进程崩溃转储、操作系统交换区或第三方 HTTP/TLS 临时缓冲区清零验证。
 
