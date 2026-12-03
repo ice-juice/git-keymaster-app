@@ -53,6 +53,7 @@ async function setup(browser, width, language, mode = 'connections', overrides =
     if (cmd === 'github_connection_disconnect') { assert.equal(args.mode, 'device'); state.connections = []; return null; }
     if (cmd === 'github_public_key_add') {
       assert.equal(args.connectionId, connection().id); assert.equal(args.expectedGithubUserId, '42'); assert.equal(args.keyId, key.id);
+      assert.equal(args.expectedFingerprint, key.fingerprint, 'upload must carry the fingerprint shown in confirmation');
       state.uploads.push(args);
       return { operationId: args.operationId, outcome: state.uploads.length === 1 ? 'unknown' : 'alreadyPresent', account, fingerprint: key.fingerprint,
         error: state.uploads.length === 1 ? { code: 'OAUTH_WRITE_UNKNOWN', message: 'Result unknown' } : null };

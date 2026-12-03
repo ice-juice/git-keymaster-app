@@ -483,7 +483,7 @@ export function NewIdentity() {
     set({ githubPendingUpload: { operationId, connectionId: connection.id, userId: connection.user.id, keyId, fingerprint } });
     setBusy(true); setErr(""); setMsg("");
     try {
-      const result = await githubAuth.addPublicKey(connection.id, connection.user.id, keyId, d.name.trim() || t("brand.name"), operationId, retryAfterOperationId);
+      const result = await githubAuth.addPublicKey(connection.id, connection.user.id, keyId, fingerprint, d.name.trim() || t("brand.name"), operationId, retryAfterOperationId);
       if (!githubStillCurrent(generation, workspace)) return;
       setGithubUploadConfirm(null);
       if (result.outcome === "unknown") {

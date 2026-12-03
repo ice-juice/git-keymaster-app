@@ -76,6 +76,7 @@
     "disconnectPending": "Disabled; cleanup pending"
   },
   "errors": {
+    "OAUTH_PUBLIC_KEY_CHANGED": "The public key changed after confirmation. Close this dialog, start the upload again, and check the new fingerprint.",
     "OAUTH_LOCKED": "Unlock your workspace first.",
     "OAUTH_STALE_SESSION": "The workspace or sign-in session changed. Try again.",
     "OAUTH_BUSY": "Another connection operation is running. Try again shortly.",

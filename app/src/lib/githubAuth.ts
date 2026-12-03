@@ -53,8 +53,8 @@ export const githubAuth = {
   bind: (connectionId: string, expectedWorkspaceId: string, expectedGithubUserId: string) => invoke<GitHubConnection>("github_connection_bind", { connectionId, expectedWorkspaceId, expectedGithubUserId }),
   disconnect: (connectionId: string, mode: "workspace" | "device") => invoke<void>("github_connection_disconnect", { connectionId, mode }),
   organizations: (connectionId: string, page = 1) => invoke<GitHubOrganizationPage>("github_orgs_list", { connectionId, page }),
-  addPublicKey: (connectionId: string, expectedGithubUserId: string, keyId: string, title: string, operationId: string, retryAfterOperationId?: string) =>
-    invoke<GitHubKeyOutcome>("github_public_key_add", { connectionId, expectedGithubUserId, keyId, title, operationId, retryAfterOperationId: retryAfterOperationId ?? null }),
+  addPublicKey: (connectionId: string, expectedGithubUserId: string, keyId: string, expectedFingerprint: string, title: string, operationId: string, retryAfterOperationId?: string) =>
+    invoke<GitHubKeyOutcome>("github_public_key_add", { connectionId, expectedGithubUserId, keyId, expectedFingerprint, title, operationId, retryAfterOperationId: retryAfterOperationId ?? null }),
   cleanup: (includeOrphans = false) => invoke<number>("github_connections_cleanup", { includeOrphans }),
   recover: () => invoke<{ recovered: number; unavailable: number }>("github_connections_recover"),
 };

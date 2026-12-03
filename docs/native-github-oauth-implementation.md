@@ -30,6 +30,7 @@
 - 系统凭据条目独立使用 `com.jeck.gitkeymaster.github-oauth.v1` 命名空间，与生物识别 KEK 和 gh 隔离。先持久化非秘密意图，再写入/读回完整凭据对，最后激活索引；旧版本凭据进入清理队列。
 - 刷新前持久化意图。响应丢失时要求重连，不再次使用可能已被消费的旧 refresh token。已收到新凭据但保存失败时，仅在当前解锁会话内暂存两分钟，用户点击“验证连接”可重试保存同一对凭据；定时器、锁定、切换或断开均清理该暂存。待保存连接不能被选入新身份。
 - 所有 OAuth 操作检查主窗口、解锁状态、工作空间及 session epoch。现有提升 epoch 的位置接入统一失效 hook；等待网络/系统凭据服务时不占用保险库互斥锁。清空前先校验既有确认与密码/恢复密钥，再清理本应用 OAuth 凭据；清理失败时不删除工作空间。
+- 公钥上传请求带上用户在确认窗口核对的 `expectedFingerprint`。Rust 从当前保险库取得公钥快照后重新计算 SHA256 指纹；不一致时返回 `OAUTH_PUBLIC_KEY_CHANGED`，在读取 OAuth 凭据、访问 GitHub或建立远端操作记录前拒绝，要求重新确认。这样即使同一 keyId 的材料在确认后变化，也不会上传未经确认的另一把公钥。
 - 公钥 POST 前持久化 operation ID。超时/断线后核对同一账号的公钥列表；更换 operation ID 也不能绕过未知结果。用户明确再次上传时必须带上前一未决操作 ID。取消或锁定不承诺撤回已发出的远端写入，也不自动删除远端公钥。
 - 本地断开与 GitHub 撤销授权分开说明。凭据删除失败保留“已停用、待清理”状态；不冒充远端授权已撤销。
 
@@ -47,6 +48,18 @@
 
 发布前仍需对照另一专项最终的 macOS 配置根、锁屏/休眠和签名方案联调。当前无 Client ID 的构建不会启用真实原生登录；不得把本记录当作三平台发布批准。
 
+### Windows 原生启动验收限制
+
+本轮进一步检查了仓库原有的隔离启动脚本。仅覆盖子进程的 APPDATA、USERPROFILE 和 SSH_AUTH_SOCK 不能证明启动过程与用户环境完全隔离：
+
+- [启动引导](../app/src-tauri/src/commands/agent.rs#L123)会自动准备 SSH agent。
+- [既有 agent 清理逻辑](../app/src-tauri/src/agent/mod.rs#L552)将含 `/.ssh/agent/` 且与本次固定 socket 不同的值判定为可清理。
+- [用户级环境处理](../app/src-tauri/src/agent/mod.rs#L628)直接读取 Windows HKCU 的 Environment，命中时会删除 SSH_AUTH_SOCK/SSH_AGENT_PID；改变子进程 profile 不会隔离该注册表位置。
+
+该逻辑与本分支基线 dev 相同，本专项没有修改它。本机检查确认用户级托管 agent 环境存在，因此未用原有隔离脚本启动候选程序，避免测试改变用户 SSH 配置。此限制不影响已经通过的随机 service 凭据库测试；也不能据此宣称原生窗口、真实 IPC 链路或锁屏/重启已经运行验收通过。
+
+后续真实原生验收需要使用专用 Windows 用户/虚拟机，或待相邻登录可靠性专项解决这项隔离问题后再执行。不要为验证 OAuth 临时清空或替换用户级 SSH 环境变量，也不要仅靠 mock IPC 替代该项验收。
+
 ## 验证记录
 
 本节均为专用临时目录、合成测试服务器或随机测试凭据命名空间。没有授权真实 GitHub 账号、上传真实公钥、修改 gh 登录、注入用户 SSH agent 或使用用户保险库进行测试。
@@ -56,17 +69,19 @@
 | 前端生产构建 | `cd app && npm run build`；[日志](evidence/native-github-oauth/frontend-build.log) | 通过；有既有大 bundle/动态导入提示 |
 | 前端单元测试 | `npm run test:unit`；[日志](evidence/native-github-oauth/frontend-unit.log) | 181 通过，0 失败 |
 | 前端 lint | `npm run lint`；新增/修改 OAuth 文件单独检查 | 命令通过；仓库其他文件仍有警告，OAuth 文件定向检查无警告 |
-| OAuth Rust 测试 | `cargo test github_auth --lib --no-fail-fast`；[日志](evidence/native-github-oauth/oauth-unit.log) | 最终版本 29 通过、0 失败、1 项原生交互测试默认跳过 |
+| OAuth Rust 测试 | `cargo test github_auth --lib --no-fail-fast`；[日志](evidence/native-github-oauth/oauth-unit.log) | 最终版本 30 通过、0 失败、1 项原生交互测试默认跳过 |
 | 全部 Rust 库测试 | `cargo test --lib --no-fail-fast -- --test-threads=2`；[日志](evidence/native-github-oauth/rust-unit.log) | 535 通过、0 失败、2 跳过；包含保险库、恢复、迁移、同步等回归 |
 | Windows 系统凭据库 | `cargo test github_auth::secure_store::tests::native_store_roundtrip_search_delete --lib -- --ignored --exact`；[日志](evidence/native-github-oauth/windows-credential-store.log) | 显式执行 1 通过；包含真实后端 Local 属性断言 |
 | macOS 适配器编译 | `cargo check --manifest-path tools/oauth-platform-check/Cargo.toml --target aarch64-apple-darwin`；[日志](evidence/native-github-oauth/macos-adapter-check.log) | 通过，仅类型检查 |
 | 真实 React 组件浏览器测试 | `node scripts/test-github-oauth-ui.cjs`；[结果](evidence/native-github-oauth/ui-results.json) | 10 场景通过；合成 IPC，中英文，980/390 px |
 
-完整 Rust 回归在最后一处 OAuth 恢复主体去重调整前完成；该调整之后已重跑全部 OAuth 测试，新增去重场景也通过。完整套件默认跳过的两项是系统凭据库和 SSH agent 原生测试：前者随后单独通过，后者本专项未执行。保留全部结果的范围，不将不同快照的通过数相加为同一次运行结果。
+完整 Rust 回归在最后的 OAuth 恢复主体去重和公钥确认指纹调整前完成；这些调整之后已重跑全部 OAuth 测试，新增去重及指纹变化场景也通过。完整套件默认跳过的两项是系统凭据库和 SSH agent 原生测试：前者随后单独通过，后者本专项未执行。保留全部结果的范围，不将不同快照的通过数相加为同一次运行结果。
 
 OAuth 自动化覆盖：明确账号确认后持久化；重连选错账号/取消不替换旧连接；保存竞态与锁定；并发调用只刷新一次；丢失刷新响应不重试；已签发凭据保存失败后只重试保存；待保存凭据超时/锁定清除；删除失败保留停用状态；索引丢失后的未绑定恢复；同主体恢复去重；上传未知结果去重与明确重试；分页地址和重定向约束；设备码总截止时间；清空后旧句柄不能重新写入凭据；合成秘密不出现在公共 DTO 或索引。
 
 浏览器场景覆盖：中英文连接/取消/确认/断开，Client ID 缺失时禁用，系统保存失败的本地化错误且不切 PAT/gh，恢复后明确绑定与清理确认，待保存连接不能选择，公钥确认/未知结果核对，组织分页保留手工归属。截图已检查窄屏可读性；[公钥页](evidence/native-github-oauth/identity-public-key.png)、[组织导入页](evidence/native-github-oauth/identity-organizations.png)。
+
+公钥确认指纹调整后，前端生产构建、相关文件 lint、全部 10 个界面场景和 30 个 OAuth Rust 测试均通过。浏览器测试检查提交的指纹等于确认窗口所示值；Rust 使用两把不同的真实 Ed25519 公钥，证明指纹不匹配时 GitHub 请求数为零，且不创建公钥操作记录。
 
 模拟服务器证明协议处理和应用行为，不证明 GitHub 当前实际授予 scope、组织 SSO 策略、真实刷新轮换、TLS/企业代理兼容或跨平台系统凭据行为。普通日志/DTO canary 检查也不等于进程崩溃转储、操作系统交换区或第三方 HTTP/TLS 临时缓冲区清零验证。
 

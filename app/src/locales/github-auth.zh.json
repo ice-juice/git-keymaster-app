@@ -76,6 +76,7 @@
     "disconnectPending": "已停用，待清理"
   },
   "errors": {
+    "OAUTH_PUBLIC_KEY_CHANGED": "公钥与刚才确认的指纹不一致。请关闭确认窗口，重新发起上传并核对新指纹。",
     "OAUTH_LOCKED": "请先解锁工作空间。",
     "OAUTH_STALE_SESSION": "工作空间或登录会话已变化，请重新操作。",
     "OAUTH_BUSY": "连接正在处理其他操作，请稍后重试。",

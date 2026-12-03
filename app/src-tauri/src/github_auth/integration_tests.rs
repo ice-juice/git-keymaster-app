@@ -333,6 +333,7 @@ async fn lost_upload_result_cannot_be_reposted_by_changing_operation_id() {
             http.clone(),
             &connection.id,
             "42",
+            &super::protocol::public_fingerprint(&key).unwrap(),
             key.clone(),
             "QA".into(),
             first_id.clone(),
@@ -348,6 +349,7 @@ async fn lost_upload_result_cannot_be_reposted_by_changing_operation_id() {
             http.clone(),
             &connection.id,
             "42",
+            &super::protocol::public_fingerprint(&key).unwrap(),
             key.clone(),
             "QA".into(),
             uuid::Uuid::new_v4().to_string(),
@@ -364,6 +366,7 @@ async fn lost_upload_result_cannot_be_reposted_by_changing_operation_id() {
             http,
             &connection.id,
             "42",
+            &super::protocol::public_fingerprint(&key).unwrap(),
             key,
             "QA".into(),
             uuid::Uuid::new_v4().to_string(),
@@ -401,6 +404,7 @@ async fn upload_timeout_is_reconciled_against_the_selected_accounts_key() {
             GitHubHttp::for_test(&server.origin),
             &connection.id,
             "42",
+            &super::protocol::public_fingerprint(&key).unwrap(),
             key,
             "QA".into(),
             uuid::Uuid::new_v4().to_string(),
@@ -568,4 +572,37 @@ async fn recovering_duplicate_subjects_keeps_one_unbound_connection() {
     assert_eq!(connections[0].id, duplicate.connection_id);
     assert!(connections[0].workspace_ids.is_empty());
     assert_eq!(h.repository.orphan_keys().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn changed_public_key_is_rejected_before_any_github_request_or_operation_record() {
+    let h = Harness::new();
+    let connection = h.seed(false);
+    let original =
+        ssh_key::PrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+    let changed =
+        ssh_key::PrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+    let expected = original
+        .public_key()
+        .fingerprint(ssh_key::HashAlg::Sha256)
+        .to_string();
+    let server = Server::new(success);
+    let result = h
+        .manager
+        .upload_key(
+            h.lease.clone(),
+            GitHubHttp::for_test(&server.origin),
+            &connection.id,
+            "42",
+            &expected,
+            changed.public_key().to_openssh().unwrap(),
+            "QA".into(),
+            uuid::Uuid::new_v4().to_string(),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(result.code, "OAUTH_PUBLIC_KEY_CHANGED");
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(h.repository.snapshot().unwrap().key_operations.is_empty());
 }

@@ -417,6 +417,7 @@ impl AuthManager {
         http: GitHubHttp,
         id: &str,
         expected_user: &str,
+        expected_fingerprint: &str,
         key: String,
         title: String,
         mut operation_id: String,
@@ -430,6 +431,12 @@ impl AuthManager {
             return Err(AuthError::invalid());
         }
         let fingerprint = public_fingerprint(&key)?;
+        if fingerprint != expected_fingerprint {
+            return Err(AuthError::new(
+                "OAUTH_PUBLIC_KEY_CHANGED",
+                "公钥与已确认的指纹不一致，请重新核对后上传",
+            ));
+        }
         let usage = self.acquire(&lease, &http, id, true).await?;
         if usage.connection.user.id != expected_user {
             return Err(AuthError::stale());

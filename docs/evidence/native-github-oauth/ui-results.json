@@ -13,7 +13,7 @@
       "language": "zh",
       "width": 390,
       "pass": true,
-      "ipcCalls": 13
+      "ipcCalls": 11
     },
     {
       "scenario": "connect-cancel-confirm-disconnect",
@@ -27,7 +27,7 @@
       "language": "en",
       "width": 390,
       "pass": true,
-      "ipcCalls": 11
+      "ipcCalls": 13
     },
     {
       "scenario": "missing-client-id-disables-login",
