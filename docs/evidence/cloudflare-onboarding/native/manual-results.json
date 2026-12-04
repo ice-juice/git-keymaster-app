@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-04T05:20:22.787Z",
+  "kind": "native-webview-real-ipc",
+  "checks": {
+    "storageSaved": true,
+    "source": "independent",
+    "secretRedacted": true,
+    "hasSecret": true,
+    "workerSaved": true,
+    "cloudSyncUnchanged": true,
+    "reloadedConfiguration": true,
+    "secretFieldsBlankOnReload": true
+  },
+  "cloud": "Manual save used synthetic credentials and .invalid hosts. No R2/Worker network success claimed.",
+  "binarySha256": "9ddf29e5f39190670313364bb91794d1aebe9384331d02896137fc9321272381"
+}

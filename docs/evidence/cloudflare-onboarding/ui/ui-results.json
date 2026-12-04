@@ -1,0 +1,314 @@
+{
+  "date": "2026-12-04T04:46:26.877Z",
+  "kind": "synthetic-ipc-browser",
+  "scope": "Current React CloudflareSetup, SyncView, and ToolsLockerPage/LockerConnectionSettings. No real Cloudflare, vault, billing, or CLI operations.",
+  "browser": "157.0.8103.79",
+  "result": "passed",
+  "results": [
+    {
+      "scenario": "r2-awaiting-activation",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "sync-draft-filled-not-saved",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-first-connection",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-manual-complete",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-connected-workbench",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "r2-awaiting-activation",
+      "width": 980,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "sync-draft-filled-not-saved",
+      "width": 980,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-first-connection",
+      "width": 980,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-manual-complete",
+      "width": 980,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-connected-workbench",
+      "width": 980,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "r2-awaiting-activation",
+      "width": 980,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "sync-draft-filled-not-saved",
+      "width": 980,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-first-connection",
+      "width": 980,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-manual-complete",
+      "width": 980,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-connected-workbench",
+      "width": 980,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "r2-awaiting-activation",
+      "width": 390,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "sync-draft-filled-not-saved",
+      "width": 390,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-first-connection",
+      "width": 390,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-manual-complete",
+      "width": 390,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-connected-workbench",
+      "width": 390,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "r2-awaiting-activation",
+      "width": 390,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "sync-draft-filled-not-saved",
+      "width": 390,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-first-connection",
+      "width": 390,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-manual-complete",
+      "width": 390,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-connected-workbench",
+      "width": 390,
+      "theme": "dark",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "r2-awaiting-activation",
+      "width": 390,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "sync-draft-filled-not-saved",
+      "width": 390,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-first-connection",
+      "width": 390,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-manual-complete",
+      "width": 390,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-connected-workbench",
+      "width": 390,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-reuse-sync",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-new-dedicated-bucket",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "late-result-after-close-preserves-edited-draft",
+      "passed": true,
+      "evidence": "Actual React with delayed synthetic IPC result"
+    },
+    {
+      "scenario": "late-result-after-vault-switch-is-dropped",
+      "passed": true,
+      "evidence": "Actual React with delayed synthetic IPC result"
+    },
+    {
+      "scenario": "explicit-account-choice-and-dialog-keyboard-focus",
+      "passed": true,
+      "evidence": "Actual React with synthetic accounts"
+    },
+    {
+      "scenario": "cloudflare-sensitive-scope-guidance",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "cancelled-task-offers-resume-and-new",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "cancelled-task-resumes-original-checkpoint-and-fills-draft",
+      "passed": true,
+      "evidence": "Actual React with backend-compatible cancelled/canResume synthetic state"
+    },
+    {
+      "scenario": "cancelled-task-can-start-new-configuration",
+      "canResume": true,
+      "passed": true,
+      "evidence": "Actual React with synthetic cancelled task"
+    },
+    {
+      "scenario": "cancelled-task-can-start-new-configuration",
+      "canResume": false,
+      "passed": true,
+      "evidence": "Actual React with synthetic cancelled task"
+    },
+    {
+      "scenario": "cancelled-foreign-locker-unblocks-sync",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "cancelled-foreign-sync-unblocks-locker-live",
+      "width": 980,
+      "theme": "light",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-storage-only-partial-connection",
+      "width": 390,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-populated-workbench",
+      "width": 390,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    },
+    {
+      "scenario": "locker-list-failure-keeps-cache-and-never-claims-empty",
+      "width": 980,
+      "theme": "navy",
+      "passed": true,
+      "evidence": "Actual React with synthetic IPC; no real cloud or native persistence"
+    }
+  ]
+}

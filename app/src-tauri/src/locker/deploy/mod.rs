@@ -2,7 +2,7 @@
 
 pub mod addr;
 pub mod assets;
-mod cf;
+pub(crate) mod cf;
 pub mod probe;
 mod sql;
 mod store;
@@ -52,7 +52,7 @@ impl DeployMethod {
     pub fn parse(s: &str) -> Result<Self> {
         match s.trim() {
             "apiToken" | "api_token" => Ok(Self::ApiToken),
-            "wrangler" => Ok(Self::Wrangler),
+            "wrangler" => Err(AppError::Invalid("Wrangler 登录接入已停用，请使用连接 Cloudflare".into())),
             _ => Err(AppError::Invalid("未知的部署方式".into())),
         }
     }

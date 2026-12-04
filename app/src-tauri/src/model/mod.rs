@@ -161,6 +161,30 @@ pub struct Secrets {
     /// 文件寄存柜分享服务共享密钥。只进已加密的 secrets，不进本机明文配置。
     #[serde(default)]
     pub locker_worker_secret: Option<String>,
+    /// A frozen locker connection, including its daily S3 credential. Synced only
+    /// inside the encrypted secrets envelope; never a live alias of cloud_sync.
+    #[serde(default)]
+    pub locker_storage: Option<LockerStorageConfig>,
+    /// Storage and Worker credentials are merged as one versioned connection.
+    #[serde(default)]
+    pub locker_connection_revision: Option<String>,
+    #[serde(default)]
+    pub locker_connection_updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LockerStorageConfig {
+    pub config: crate::sync::s3::S3Config,
+    /// `sync` denotes a copied snapshot, never an automatically following alias.
+    pub source: String,
+}
+
+pub fn locker_connection_remote_wins(local: &Secrets, remote: &Secrets) -> bool {
+    let Some(remote_revision) = remote.locker_connection_revision.as_deref() else { return false; };
+    let Some(local_revision) = local.locker_connection_revision.as_deref() else { return true; };
+    (remote.locker_connection_updated_at.as_deref().unwrap_or(""), remote_revision)
+        > (local.locker_connection_updated_at.as_deref().unwrap_or(""), local_revision)
 }
 
 /// 一个 TOTP 条目（元数据；种子单独存 Secrets）。
@@ -1223,7 +1247,15 @@ pub fn merge_secrets_with_meta(
     {
         local.network_proxy_password = remote.network_proxy_password.clone();
     }
-    if local
+    if locker_connection_remote_wins(&local, remote) {
+        local.locker_storage = remote.locker_storage.clone();
+        local.locker_worker_base_url = remote.locker_worker_base_url.clone();
+        local.locker_worker_workers_dev_url = remote.locker_worker_workers_dev_url.clone();
+        local.locker_worker_secret = remote.locker_worker_secret.clone();
+        local.locker_connection_revision = remote.locker_connection_revision.clone();
+        local.locker_connection_updated_at = remote.locker_connection_updated_at.clone();
+    }
+    if local.locker_connection_revision.is_none() && local
         .locker_worker_base_url
         .as_deref()
         .unwrap_or("")
@@ -1232,7 +1264,7 @@ pub fn merge_secrets_with_meta(
     {
         local.locker_worker_base_url = remote.locker_worker_base_url.clone();
     }
-    if local
+    if local.locker_connection_revision.is_none() && local
         .locker_worker_workers_dev_url
         .as_deref()
         .unwrap_or("")
@@ -1241,7 +1273,7 @@ pub fn merge_secrets_with_meta(
     {
         local.locker_worker_workers_dev_url = remote.locker_worker_workers_dev_url.clone();
     }
-    if local
+    if local.locker_connection_revision.is_none() && local
         .locker_worker_secret
         .as_deref()
         .unwrap_or("")

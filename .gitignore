@@ -11,6 +11,8 @@ vault.json
 *.gambackup
 /workspace/
 /.vault/
+/.xiaojiu/cloudflare-qa/
+/.xiaojiu/cloudflare-live-qa-*/
 
 # iOS CI 临时：wry 补丁目录、本机下下来的 ipa
 app/src-tauri/vendor/

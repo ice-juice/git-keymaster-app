@@ -1,5 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { LockerEntry, LockerPutOpts, LockerPutResult } from "./ipc";
+import type { LockerEntry, LockerPutOpts, LockerPutResult, S3Config } from "./ipc";
+
+export interface LockerStorageState {
+  config: S3Config | null;
+  hasSecret: boolean;
+  source: "sync" | "independent" | "legacy" | "none";
+  revision: string;
+  canSwitch: boolean;
+  blockedReason: string | null;
+  reusableSync: (Omit<S3Config, "secretAccessKey" | "accessKeyId"> & {
+    accountId: string; jurisdiction: "default" | "eu" | "fedramp"; hasSecret: boolean;
+  }) | null;
+}
+export const lockerStorageApi = {
+  get: () => invoke<LockerStorageState>("locker_storage_get"),
+  save: (args: {
+    config?: S3Config | null; mode: "reuseSync" | "independent"; expectedRevision: string;
+    worker?: { baseUrl: string; sharedSecret: string } | null;
+  }) => invoke<LockerStorageState>("locker_storage_save", args),
+  test: (args: { config?: S3Config | null; mode?: "reuseSync" | "independent"; expectedRevision?: string }) =>
+    invoke<{ ok: boolean; elapsedMs: number; checkedAt: string; revision: string; savedConfig: boolean }>("locker_storage_test", args),
+};
 
 export type LockerSource = { id?: string; code?: string; shareUrl?: string };
 export type LockerDestination = { kind: "disk" | "vault"; path?: string };

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Cloud,
   RefreshCw,
@@ -45,6 +45,23 @@ import {
 } from "../shared/autoSyncPresets";
 import { can } from "../platform/capabilities";
 import { SyncConflictPanel } from "../ui/SyncConflictPanel";
+import { CloudflareSetup } from "../ui/CloudflareSetup";
+import type { CloudflareSetupResult } from "../lib/cloudflare";
+import { canApplyCloudflareResult, type CloudflareSession } from "../shared/cloudflareUi";
+
+function syncSession(): CloudflareSession {
+  const { status, securityGate, writesLocked } = useApp.getState();
+  return { workspaceId: status?.workspaceId ?? null, workspacePath: status?.workspacePath ?? null, generation: securityGate.generation, unlocked: !!status?.unlocked && !securityGate.covered && !writesLocked };
+}
+
+function syncSessionKey() {
+  const session = syncSession();
+  return `${session.workspaceId ?? ""}|${session.workspacePath ?? ""}|${session.generation}|${session.unlocked}`;
+}
+
+function emptyS3Config(): S3Config {
+  return { endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", prefix: "gam-sync/" };
+}
 
 type S3AuthIntent = "export" | "share" | "reveal";
 
@@ -67,14 +84,53 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   const [activeTab, setActiveTab] = useState<"cloud" | "backup">("cloud");
 
   // 云端同步配置与状态
-  const [s3Config, setS3Config] = useState<S3Config>({
-    endpoint: "",
-    bucket: "",
-    region: "auto",
-    accessKeyId: "",
-    secretAccessKey: "",
-    prefix: "gam-sync/",
-  });
+  const [s3Config, setS3ConfigState] = useState<S3Config>(emptyS3Config);
+  const s3Draft = useRef(s3Config);
+  const draftRevision = useRef(0);
+  const draftDirty = useRef(false);
+  const initialRead = useRef(0);
+  const previousSession = useRef(syncSessionKey());
+  const loadInitialRef = useRef<() => Promise<void>>(async () => {});
+  const cfOrigin = useRef<{ session: CloudflareSession; revision: number } | null>(null);
+  const [cloudflareOpen, setCloudflareOpen] = useState(false);
+  const [cloudflareFilled, setCloudflareFilled] = useState(false);
+  const [s3Loaded, setS3Loaded] = useState(false);
+
+  function writeS3Draft(value: S3Config | ((previous: S3Config) => S3Config), dirty: boolean) {
+    const next = typeof value === "function" ? value(s3Draft.current) : value;
+    const changed = (Object.keys(next) as (keyof S3Config)[]).some(key => next[key] !== s3Draft.current[key]);
+    if (changed) {
+      draftRevision.current++;
+      s3Draft.current = next;
+      setS3ConfigState(next);
+      setTestResult(null);
+      setConfigSaved(false);
+      setCloudflareFilled(false);
+    }
+    if (dirty) draftDirty.current = true;
+  }
+
+  function setS3Config(value: S3Config | ((previous: S3Config) => S3Config)) {
+    writeS3Draft(value, true);
+  }
+
+  function openCloudflareSetup() {
+    cfOrigin.current = { session: syncSession(), revision: draftRevision.current };
+    setCloudflareOpen(true);
+  }
+
+  function acceptCloudflareConfiguration(result: CloudflareSetupResult) {
+    const origin = cfOrigin.current;
+    if (result.target !== "sync" || !origin || !canApplyCloudflareResult(origin.session, syncSession(), origin.revision, draftRevision.current)) {
+      throw new Error(t("cloudflare.draftChanged"));
+    }
+    // The user's current prefix is not a provisioning side effect.
+    writeS3Draft({ ...result.config, prefix: s3Draft.current.prefix }, true);
+    setShowKeys(false);
+    setCloudflareFilled(true);
+    setCloudflareOpen(false);
+    cfOrigin.current = null;
+  }
   const [showKeys, setShowKeys] = useState(false);
   const [s3Auth, setS3Auth] = useState<S3AuthIntent | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus | null>(null);
@@ -122,11 +178,16 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
 
   // 只读启动/自动同步留下的本地缓存，进页不探测、不同步。
   async function loadInitial() {
+    const source = syncSession();
+    const readId = ++initialRead.current;
+    const revision = draftRevision.current;
     try {
       const page = await api.getCloudSyncPage();
-      if (page.config) {
-        setS3Config(page.config);
+      if (readId !== initialRead.current || !canApplyCloudflareResult(source, syncSession(), 0, 0)) return;
+      if (page.config && !draftDirty.current && revision === draftRevision.current) {
+        writeS3Draft(page.config, false);
       }
+      setS3Loaded(true);
       setCloudStatus(page.status);
       setAutoSync(page.autoSync);
       const lastMessage = page.autoSync.lastAutoSyncMessage || "";
@@ -138,6 +199,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
       console.error(e);
     }
   }
+  loadInitialRef.current = loadInitial;
 
   async function refreshRemote(lite: boolean) {
     setLoadingStatus(true);
@@ -169,8 +231,25 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
   }
 
   useEffect(() => {
-    loadInitial();
+    void loadInitialRef.current();
   }, []);
+
+  useEffect(() => useApp.subscribe(() => {
+    const nextSession = syncSessionKey();
+    if (previousSession.current === nextSession) return;
+    previousSession.current = nextSession;
+    initialRead.current++;
+    cfOrigin.current = null;
+    setCloudflareOpen(false);
+    setCloudflareFilled(false);
+    setShowKeys(false);
+    setS3Auth(null);
+    setShareQr(null);
+    draftDirty.current = false;
+    writeS3Draft(emptyS3Config(), false);
+    setS3Loaded(false);
+    if (syncSession().unlocked) void loadInitialRef.current();
+  }), []);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -181,7 +260,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
       setBlobProgress(null);
       const found = syncConflictsFromError(p.error);
       if (found !== null || p.ok) setConflicts(found || []);
-      void loadInitial();
+      void loadInitialRef.current();
     })
       .then((fn) => {
         unlisten = fn;
@@ -233,8 +312,12 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
 
   // 保存云存储配置
   async function saveConfig() {
+    const source = syncSession();
+    const revision = draftRevision.current;
     try {
       await api.saveCloudSyncConfig(s3Config);
+      if (!canApplyCloudflareResult(source, syncSession(), 0, 0)) return;
+      if (revision === draftRevision.current) draftDirty.current = false;
       setConfigSaved(true);
       setTimeout(() => setConfigSaved(false), 3000);
       refreshStatus();
@@ -562,6 +645,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
 
   return (
     <div className="stack-lg">
+      <CloudflareSetup open={cloudflareOpen} target="sync" prefix={s3Config.prefix} onClose={() => setCloudflareOpen(false)} onComplete={acceptCloudflareConfiguration} />
       <ErrorDialog message={err} onClose={() => setErr("")} />
       {s3Auth && (
         <ReauthDialog
@@ -874,9 +958,11 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               )
             }
           >
-            <div className="row" style={{ marginBottom: 10 }}>
+            <div className="cf-setup-entry">
+              <button type="button" className="btn primary" disabled={writesLocked || !s3Loaded} onClick={openCloudflareSetup}><Cloud size={16} aria-hidden="true" />{t("cloudflare.connect")}</button>
               <S3GuideButton onClick={() => setGuideOpen(true)} />
             </div>
+            {cloudflareFilled && <div className="cf-setup-draft-notice" role="status">{t("cloudflare.syncFilled")}</div>}
             {compact && (
               <div className="choice-row" style={{ marginBottom: 10 }}>
                 <button type="button" className="choice" onClick={() => applyPreset("r2")}>R2</button>
@@ -884,7 +970,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 <button type="button" className="choice" onClick={() => applyPreset("minio")}>MinIO</button>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-3 mb-3">
+            <div className="grid grid-cols-2 gap-3 mb-3 cf-sync-storage-fields">
               <div>
                 <FieldLabel
                   name={t("syncPage.endpoint")}
@@ -892,6 +978,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 />
                 <input
                   className="input mono"
+                  aria-label={t("syncPage.endpoint")}
                   placeholder="https://<account_id>.r2.cloudflarestorage.com"
                   value={s3Config.endpoint}
                   onChange={(e) => setS3Config({ ...s3Config, endpoint: e.target.value })}
@@ -904,6 +991,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 />
                 <input
                   className="input mono"
+                  aria-label={t("syncPage.bucket")}
                   placeholder="my-git-vault-backup"
                   value={s3Config.bucket}
                   onChange={(e) => setS3Config({ ...s3Config, bucket: e.target.value })}
@@ -916,6 +1004,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 />
                 <input
                   className="input mono"
+                  aria-label={t("syncPage.region")}
                   placeholder={t("syncPage.regionPh")}
                   value={s3Config.region}
                   onChange={(e) => setS3Config({ ...s3Config, region: e.target.value })}
@@ -928,6 +1017,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 />
                 <input
                   className="input mono"
+                  aria-label={t("syncPage.prefix")}
                   placeholder="gam-sync/"
                   value={s3Config.prefix}
                   onChange={(e) => setS3Config({ ...s3Config, prefix: e.target.value })}
@@ -942,6 +1032,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                   <input
                     type={showKeys ? "text" : "password"}
                     className="input mono"
+                    aria-label="Access Key ID"
                     placeholder="AKIA..."
                     autoComplete="off"
                     spellCheck={false}
@@ -969,6 +1060,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                   <input
                     type={showKeys ? "text" : "password"}
                     className="input mono"
+                    aria-label="Secret Access Key"
                     placeholder="Secret Key"
                     autoComplete="off"
                     spellCheck={false}
@@ -1010,7 +1102,7 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
               <div className="m-s3-actions">
                 <div className="m-s3-actions-main">
                   <button type="button" className="btn primary" onClick={saveConfig}>
-                    {configSaved ? t("syncPage.savedCfg") : t("syncPage.saveCfg")}
+                    {configSaved ? t("syncPage.savedCfg") : t("cloudflare.saveAndSync")}
                   </button>
                   <button
                     type="button"
@@ -1034,9 +1126,9 @@ export function SyncView({ variant }: { variant: "desktop" | "mobile" }) {
                 </div>
               </div>
             ) : (
-              <div className="flex gap-2 items-center">
+              <div className="flex gap-2 items-center cf-sync-storage-actions">
                 <button type="button" className="btn primary sm" onClick={saveConfig}>
-                  {configSaved ? t("syncPage.savedCfg") : t("syncPage.saveCfg")}
+                  {configSaved ? t("syncPage.savedCfg") : t("cloudflare.saveAndSync")}
                 </button>
                 <button
                   type="button"

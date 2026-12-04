@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-04T05:20:01.467Z",
+  "kind": "native-real-ipc-network-error-regression",
+  "binarySha256": "9ddf29e5f39190670313364bb91794d1aebe9384331d02896137fc9321272381",
+  "elapsedMs": 153,
+  "checks": {
+    "returned": true,
+    "storageConfigured": true,
+    "serviceConfigured": true,
+    "serviceReady": false,
+    "serviceVerified": false,
+    "structuredNetworkError": true,
+    "noRuntimePanic": true
+  },
+  "scope": "Real native command with saved synthetic credentials and .invalid service. Verifies error return, not cloud connectivity."
+}

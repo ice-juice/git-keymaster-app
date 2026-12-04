@@ -13,6 +13,7 @@ pub mod camera_perm;
 #[cfg(windows)]
 mod desktop_media;
 pub mod commands;
+pub mod cloudflare;
 mod content_file;
 pub mod session;
 pub mod security;
@@ -322,6 +323,14 @@ pub fn run() {
             commands::files::file_save_groups,
             commands::locker::locker_list,
             commands::locker::locker_connection_status,
+            commands::locker::locker_storage_get,
+            commands::locker::locker_storage_save,
+            commands::locker::locker_storage_test,
+            commands::cloudflare::cloudflare_setup_start,
+            commands::cloudflare::cloudflare_setup_status,
+            commands::cloudflare::cloudflare_setup_continue,
+            commands::cloudflare::cloudflare_setup_cancel,
+            commands::cloudflare::cloudflare_setup_result,
             commands::locker::locker_source_stat,
             commands::locker::locker_lookup,
             commands::locker::locker_receive,

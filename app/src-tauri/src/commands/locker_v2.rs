@@ -18,8 +18,11 @@ impl Drop for SessionGuard {
         SESSION_EPOCH.with(|e| e.set(self.0));
     }
 }
-/// The IPC handlers here are synchronous bodies dispatched with command(async),
-/// so this scoped guard cannot cross an await/thread boundary.
+/// Network IPC enters its original epoch on the blocking worker. This scoped
+/// guard is used only by synchronous work bodies, never across an await.
+pub(super) fn enter_epoch(epoch: u64) -> SessionGuard {
+    SessionGuard(SESSION_EPOCH.with(|e| e.replace(Some(epoch))))
+}
 pub(super) fn capture(state: &AppState) -> Result<(SessionGuard, Vault)> {
     let locked = recover_lock(&state.vault);
     let vault = locked
@@ -28,8 +31,10 @@ pub(super) fn capture(state: &AppState) -> Result<(SessionGuard, Vault)> {
         .ok_or(AppError::Locked)?
         .clone();
     let epoch = state.session_epoch.load(Ordering::SeqCst);
-    let previous = SESSION_EPOCH.with(|e| e.replace(Some(epoch)));
-    Ok((SessionGuard(previous), vault))
+    if SESSION_EPOCH.with(|e| e.get().is_some_and(|expected| expected != epoch)) {
+        return Err(AppError::Locked);
+    }
+    Ok((enter_epoch(epoch), vault))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -251,11 +256,12 @@ pub(super) fn ensure_current(state: &AppState, vault: &Vault) -> Result<()> {
     ensure_writes_allowed(state)?;
     ensure_identity(state, vault)
 }
-fn ensure_identity(state: &AppState, vault: &Vault) -> Result<()> {
+pub(super) fn ensure_identity(state: &AppState, vault: &Vault) -> Result<()> {
     let live = recover_lock(&state.vault);
     if !live
         .as_ref()
-        .is_some_and(|v| v.is_unlocked() && v.workspace_id() == vault.workspace_id())
+        .is_some_and(|v| v.is_unlocked() && v.workspace_id() == vault.workspace_id()
+            && v.root() == vault.root() && v.same_session(vault))
     {
         return Err(AppError::Locked);
     }
@@ -278,17 +284,10 @@ pub(super) fn bound_endpoint(vault: &Vault, base: &str) -> Result<WorkerEndpoint
     Ok(endpoint)
 }
 
-fn binding(cfg: &crate::app_config::AppConfig) -> Result<LockerStorageBinding> {
-    let sync = cfg
-        .cloud_sync
-        .as_ref()
+fn binding(state: &AppState, vault: &Vault) -> Result<LockerStorageBinding> {
+    let sync = effective_storage_config(state, vault)?
         .ok_or_else(|| AppError::Invalid("请先配置云存储".into()))?;
-    Ok(LockerStorageBinding {
-        endpoint: sync.endpoint.trim().trim_end_matches('/').into(),
-        bucket: sync.bucket.trim().into(),
-        region: sync.region.trim().into(),
-        prefix: sync.prefix.trim_matches('/').into(),
-    })
+    Ok(storage_binding_of(&sync))
 }
 fn open_bound_s3(
     state: &AppState,
@@ -297,19 +296,14 @@ fn open_bound_s3(
 ) -> Result<S3Client> {
     let cfg = recover_lock(&state.config).clone();
     if let Some(expected) = expected {
-        if &binding(&cfg)? != expected {
+        if &binding(state, vault)? != expected {
             return Err(AppError::Invalid(
                 "原操作绑定的存储端点、存储桶或目录已改变，请恢复原配置后继续".into(),
             ));
         }
     }
-    let mut sync = cfg
-        .cloud_sync
-        .clone()
+    let sync = effective_storage_config(state, vault)?
         .ok_or_else(|| AppError::Invalid("请先配置云存储".into()))?;
-    if sync.secret_access_key.trim().is_empty() {
-        sync.secret_access_key = store::cloud_sync_secret(vault)?.unwrap_or_default();
-    }
     if !sync.has_usable_secret() {
         return Err(AppError::Invalid("云存储凭据不可用".into()));
     }
@@ -518,9 +512,18 @@ fn resolve(state: &AppState, vault: &Vault, source: &LockerSource) -> Result<Res
     })
 }
 
-#[tauri::command(async)]
-pub fn locker_lookup(
+#[tauri::command]
+pub async fn locker_lookup(
+    app: AppHandle,
     state: State<'_, AppState>,
+    source: LockerSource,
+    password: Option<String>,
+) -> Result<LockerLookup> {
+    with_locker_io(app, &state, move |_app, state| locker_lookup_work(state, source, password)).await
+}
+
+pub(super) fn locker_lookup_work(
+    state: &AppState,
     source: LockerSource,
     password: Option<String>,
 ) -> Result<LockerLookup> {
@@ -543,41 +546,67 @@ pub struct LockerConnectionStatus {
     checked_at: String,
     error: Option<String>,
 }
-#[tauri::command(async)]
-pub fn locker_connection_status(
+#[tauri::command]
+pub async fn locker_connection_status(
+    app: AppHandle,
     state: State<'_, AppState>,
     verify: Option<bool>,
 ) -> Result<LockerConnectionStatus> {
+    with_locker_io(app, &state, move |_app, state| locker_connection_status_work(state, verify)).await
+}
+
+pub(super) fn locker_connection_status_work(
+    state: &AppState,
+    verify: Option<bool>,
+) -> Result<LockerConnectionStatus> {
     let (_session, vault) = capture(&state)?;
+    let verification_key = storage::verification_key(&state, &vault)?;
     let s3 = open_s3(&state, &vault);
     let ep = load_worker(&vault)?;
     let proxy = proxy_of(&state);
+    let cached = storage::cached_verification(&verification_key);
     let mut out = LockerConnectionStatus {
         storage_configured: s3.is_ok(),
         service_configured: ep.as_ref().is_some_and(|e| !e.secret.is_empty()),
         protocol_version: None,
         service_ready: false,
-        storage_verified: false,
-        service_verified: false,
-        checked_at: now(),
+        storage_verified: cached.as_ref().is_some_and(|c| c.0),
+        service_verified: cached.as_ref().is_some_and(|c| c.1),
+        checked_at: cached.map(|c| c.2).unwrap_or_else(now),
         error: None,
     };
+    if verify == Some(true) {
+        ensure_current(&state, &vault)?;
+        storage::forget_verification(&verification_key);
+        out.storage_verified = false;
+        out.service_verified = false;
+        out.checked_at = now();
+    }
     if let Some(ep) = ep {
         match worker::v2_health(&ep, proxy.as_ref()) {
             Ok(()) => {
                 out.protocol_version = Some(2);
                 out.service_ready = out.service_configured;
             }
-            Err(e) => out.error = Some(e.to_string()),
+            Err(e) => {
+                out.error = Some(e.to_string());
+                out.service_verified = false;
+                storage::invalidate_service_verification(&verification_key);
+            }
         }
         if verify == Some(true) {
             ensure_writes_allowed(&state)?;
             if let Ok(s3) = &s3 {
                 let path = format!("locker-probes/{}", uuid::Uuid::new_v4());
                 let bytes = b"locker-v2-binding-probe";
+                let mut storage_read_ok = false;
+                let mut service_probe_ok = false;
                 let result = (|| -> Result<()> {
                     s3.put_object(&path, bytes)?;
-                    out.storage_verified = true;
+                    if s3.get_object(&path)?.as_deref() != Some(bytes.as_slice()) {
+                        return Err(AppError::Invalid("存储测试对象内容不匹配".into()));
+                    }
+                    storage_read_ok = true;
                     let value: serde_json::Value = worker::v2_json(
                         &ep,
                         "POST",
@@ -591,7 +620,7 @@ pub fn locker_connection_status(
                     if value.get("objectExists").and_then(|v| v.as_bool()) != Some(true) {
                         return Err(AppError::Invalid("服务绑定的存储桶未发现测试对象".into()));
                     }
-                    out.service_verified = true;
+                    service_probe_ok = true;
                     Ok(())
                 })();
                 let cleaned = s3.delete_object(&path);
@@ -599,22 +628,34 @@ pub fn locker_connection_status(
                     out.error = Some(e.to_string());
                     out.service_ready = false;
                 }
-                if let Err(e) = cleaned {
-                    out.error = Some(format!("连接测试对象清理失败：{e}"));
+                if cleaned.is_err() {
+                    out.error = Some(format!("连接测试对象清理失败，请检查删除权限。测试对象：{path}"));
+                    out.service_ready = false;
+                } else {
+                    out.storage_verified = storage_read_ok;
+                    out.service_verified = service_probe_ok && out.error.is_none();
                 }
             } else {
-                out.error = Some("请先配置云存储".into());
+                out.error = Some("请先配置寄存柜存储".into());
             }
         }
     } else if verify == Some(true) {
         if let Ok(s3) = s3 {
-            match s3.test_connection() {
+            match probe_storage(&s3) {
                 Ok(_) => out.storage_verified = true,
                 Err(e) => out.error = Some(e.to_string()),
             }
+        } else {
+            out.error = Some("请先配置寄存柜存储".into());
         }
     }
     ensure_identity(&state, &vault)?;
+    if storage::verification_key(&state, &vault)? != verification_key {
+        return Err(AppError::Invalid("连接在检测期间发生变化，请重新检测当前连接".into()));
+    }
+    if verify == Some(true) {
+        storage::record_verification(verification_key, out.storage_verified, out.service_verified, out.checked_at.clone());
+    }
     Ok(out)
 }
 
@@ -1103,9 +1144,21 @@ fn execute_receive(
     Ok(op.view)
 }
 
-#[tauri::command(async)]
-pub fn locker_receive(
+#[tauri::command]
+pub async fn locker_receive(
+    app: AppHandle,
     state: State<'_, AppState>,
+    operation_id: String,
+    source: LockerSource,
+    snapshot_version: String,
+    destination: LockerDestination,
+    password: Option<String>,
+) -> Result<LockerOperation> {
+    with_locker_io(app, &state, move |_app, state| locker_receive_work(state, operation_id, source, snapshot_version, destination, password)).await
+}
+
+pub(super) fn locker_receive_work(
+    state: &AppState,
     operation_id: String,
     source: LockerSource,
     snapshot_version: String,
@@ -1174,9 +1227,17 @@ pub fn locker_receive(
     execute_receive(&state, &vault, op)
 }
 
-#[tauri::command(async)]
-pub fn locker_operation_status(
+#[tauri::command]
+pub async fn locker_operation_status(
+    app: AppHandle,
     state: State<'_, AppState>,
+    operation_id: String,
+) -> Result<Option<LockerOperation>> {
+    with_locker_io(app, &state, move |_app, state| locker_operation_status_work(state, operation_id)).await
+}
+
+pub(super) fn locker_operation_status_work(
+    state: &AppState,
     operation_id: String,
 ) -> Result<Option<LockerOperation>> {
     valid_operation(&operation_id)?;
@@ -1225,9 +1286,18 @@ pub fn locker_operations_list(state: State<'_, AppState>) -> Result<LockerOperat
     Ok(LockerOperations { operations })
 }
 
-#[tauri::command(async)]
-pub fn locker_operation_resume(
+#[tauri::command]
+pub async fn locker_operation_resume(
+    app: AppHandle,
     state: State<'_, AppState>,
+    operation_id: String,
+    password: Option<String>,
+) -> Result<LockerOperation> {
+    with_locker_io(app, &state, move |_app, state| locker_operation_resume_work(state, operation_id, password)).await
+}
+
+pub(super) fn locker_operation_resume_work(
+    state: &AppState,
     operation_id: String,
     password: Option<String>,
 ) -> Result<LockerOperation> {
@@ -1251,9 +1321,19 @@ pub fn locker_operation_resume(
     }
 }
 
-#[tauri::command(async)]
-pub fn locker_operation_retarget(
+#[tauri::command]
+pub async fn locker_operation_retarget(
+    app: AppHandle,
     state: State<'_, AppState>,
+    operation_id: String,
+    destination: LockerDestination,
+    password: Option<String>,
+) -> Result<LockerOperation> {
+    with_locker_io(app, &state, move |_app, state| locker_operation_retarget_work(state, operation_id, destination, password)).await
+}
+
+pub(super) fn locker_operation_retarget_work(
+    state: &AppState,
     operation_id: String,
     destination: LockerDestination,
     password: Option<String>,
@@ -1329,8 +1409,13 @@ fn retarget(
     execute_receive(state, vault, op)
 }
 
-#[tauri::command(async)]
-pub fn locker_clear_history(state: State<'_, AppState>) -> Result<()> {
+#[tauri::command]
+pub async fn locker_clear_history(
+    app: AppHandle,state: State<'_, AppState>) -> Result<()> {
+    with_locker_io(app, &state, move |_app, state| locker_clear_history_work(state)).await
+}
+
+pub(super) fn locker_clear_history_work(state: &AppState) -> Result<()> {
     ensure_writes_allowed(&state)?;
     let (_session, vault) = capture(&state)?;
     let _guard = recover_lock(&MUTATION);
@@ -1364,9 +1449,18 @@ pub fn locker_clear_history(state: State<'_, AppState>) -> Result<()> {
     write_journal(&vault, &journal)
 }
 
-#[tauri::command(async)]
-pub fn locker_migrate_legacy(
+#[tauri::command]
+pub async fn locker_migrate_legacy(
+    app: AppHandle,
     state: State<'_, AppState>,
+    id: String,
+    password: Option<String>,
+) -> Result<()> {
+    with_locker_io(app, &state, move |_app, state| locker_migrate_legacy_work(state, id, password)).await
+}
+
+pub(super) fn locker_migrate_legacy_work(
+    state: &AppState,
     id: String,
     password: Option<String>,
 ) -> Result<()> {
@@ -1401,7 +1495,7 @@ pub fn locker_migrate_legacy(
     let ep = require_share_worker(&vault)?;
     let proxy = proxy_of(&state);
     worker::v2_health(&ep, proxy.as_ref())?;
-    let storage_binding = binding(&recover_lock(&state.config))?;
+    let storage_binding = binding(&state, &vault)?;
     let s3 = open_bound_s3(&state, &vault, Some(&storage_binding))?;
     let version = format!(
         "{:x}",
@@ -1531,7 +1625,7 @@ pub(super) fn ingest<R: Read>(
         worker::v2_health(ep, proxy.as_ref())?;
     }
     let name = display_name(opts.name.clone(), original)?;
-    let storage_binding = binding(&recover_lock(&state.config))?;
+    let storage_binding = binding(state, vault)?;
     let mut reader = HashingReader {
         inner: reader,
         hash: Sha256::new(),
@@ -2811,7 +2905,7 @@ mod tests {
             secret_access_key: "test-secret".into(),
         };
         recover_lock(&f.state.config).cloud_sync = Some(cfg);
-        let expected = binding(&recover_lock(&f.state.config)).unwrap();
+        let expected = binding(&f.state, &f.vault).unwrap();
         recover_lock(&f.state.config)
             .cloud_sync
             .as_mut()

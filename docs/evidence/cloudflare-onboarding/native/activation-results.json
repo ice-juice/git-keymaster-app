@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-04T05:20:41.348Z",
+  "kind": "native-webview-real-ipc-real-cloudflare",
+  "binarySha256": "9ddf29e5f39190670313364bb91794d1aebe9384331d02896137fc9321272381",
+  "taskId": "ed21376a-ab05-4cd3-8d3e-b4de0f41c31c",
+  "phase": "awaiting_r2_activation",
+  "checks": {
+    "originalTaskResumedAfterRestart": true,
+    "originalBucketRetained": true,
+    "selectedAccountRetained": true,
+    "observedBackendRun": true,
+    "realR2DisabledResponse": true,
+    "activationEntryVisible": true,
+    "continueEntryVisible": true,
+    "laterAndReopenPreservesOriginalTask": true,
+    "nativeButtonLaunchedChrome": true,
+    "browserLaunchTargetMatchedSelectedAccount": true
+  },
+  "cloud": "R2 remains disabled. No subscription, bucket, access credential or Worker was created.",
+  "browserObservation": "Native activation button launched isolated QA Chrome at the selected-account R2 URL. The subscription terms were separately inspected in the existing authorized Chrome tab. No subscription was submitted."
+}

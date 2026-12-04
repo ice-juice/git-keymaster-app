@@ -26,6 +26,12 @@ use zeroize::Zeroize;
 #[path = "locker_v2.rs"]
 mod v2;
 pub use v2::*;
+#[path = "locker_storage.rs"]
+mod storage;
+pub use storage::*;
+#[path = "locker_io.rs"]
+mod io;
+use io::with_locker_io;
 
 fn publish(app: AppHandle) {
     crate::sync::scheduler::kick_publish(app);
@@ -192,15 +198,12 @@ fn proxy_of(state: &AppState) -> Option<crate::app_config::NetworkProxy> {
 
 fn open_s3(state: &AppState, vault: &Vault) -> Result<S3Client> {
     let app_cfg = recover_lock(&state.config).clone();
-    let mut sync = app_cfg.cloud_sync.clone().ok_or_else(|| {
-        AppError::Invalid("请先在云同步里填写存储桶，寄存柜使用同一套凭据".into())
+    let sync = effective_storage_config(state, vault)?.ok_or_else(|| {
+        AppError::Invalid("请先连接寄存柜存储或手动填写存储配置".into())
     })?;
-    if sync.secret_access_key.trim().is_empty() {
-        sync.secret_access_key = store::cloud_sync_secret(vault)?.unwrap_or_default();
-    }
     if !sync.has_usable_secret() {
         return Err(AppError::Invalid(
-            "请先在云同步里填写存储桶和访问密钥".into(),
+            "寄存柜存储配置缺少可用的访问密钥".into(),
         ));
     }
     S3Client::from_app(sync, &app_cfg)
@@ -305,17 +308,30 @@ fn attachment_of<'a>(
     Err(AppError::Invalid("请选择要寄出的附件".into()))
 }
 
-#[tauri::command(async)]
-pub fn locker_list(app: AppHandle, state: State<'_, AppState>) -> Result<LockerListOut> {
+#[tauri::command]
+pub async fn locker_list(app: AppHandle, state: State<'_, AppState>) -> Result<LockerListOut> {
+    with_locker_io(app, &state, move |app, state| locker_list_work(app, state)).await
+}
+
+pub(super) fn locker_list_work(app: AppHandle, state: &AppState) -> Result<LockerListOut> {
     let _ = app;
     let (_session, vault) = v2::capture(&state)?;
     v2::list(&state, &vault)
 }
 
-#[tauri::command(async)]
-pub fn locker_put_from_path(
+#[tauri::command]
+pub async fn locker_put_from_path(
     app: AppHandle,
     state: State<'_, AppState>,
+    path: String,
+    opts: Option<LockerPutOpts>,
+) -> Result<LockerPutOut> {
+    with_locker_io(app, &state, move |app, state| locker_put_from_path_work(app, state, path, opts)).await
+}
+
+pub(super) fn locker_put_from_path_work(
+    app: AppHandle,
+    state: &AppState,
     path: String,
     opts: Option<LockerPutOpts>,
 ) -> Result<LockerPutOut> {
@@ -347,10 +363,20 @@ pub fn locker_put_from_path(
     v2::put_result(&state, &vault, operation_id.as_deref(), result)
 }
 
-#[tauri::command(async)]
-pub fn locker_put_bytes(
+#[tauri::command]
+pub async fn locker_put_bytes(
     app: AppHandle,
     state: State<'_, AppState>,
+    original_name: String,
+    bytes: Vec<u8>,
+    opts: Option<LockerPutOpts>,
+) -> Result<LockerPutOut> {
+    with_locker_io(app, &state, move |app, state| locker_put_bytes_work(app, state, original_name, bytes, opts)).await
+}
+
+pub(super) fn locker_put_bytes_work(
+    app: AppHandle,
+    state: &AppState,
     original_name: String,
     bytes: Vec<u8>,
     opts: Option<LockerPutOpts>,
@@ -379,10 +405,21 @@ pub fn locker_put_bytes(
     v2::put_result(&state, &vault, operation_id.as_deref(), result)
 }
 
-#[tauri::command(async)]
-pub fn locker_put_from_vault(
+#[tauri::command]
+pub async fn locker_put_from_vault(
     app: AppHandle,
     state: State<'_, AppState>,
+    entry_id: String,
+    attachment_id: Option<String>,
+    password: Option<String>,
+    opts: Option<LockerPutOpts>,
+) -> Result<LockerPutOut> {
+    with_locker_io(app, &state, move |app, state| locker_put_from_vault_work(app, state, entry_id, attachment_id, password, opts)).await
+}
+
+pub(super) fn locker_put_from_vault_work(
+    app: AppHandle,
+    state: &AppState,
     entry_id: String,
     attachment_id: Option<String>,
     password: Option<String>,
@@ -489,10 +526,19 @@ pub fn locker_pull_bytes(
     Err(AppError::Invalid("请使用新版直接存入保险库流程，旧版明文字节接口已停用".into()))
 }
 
-#[tauri::command(async)]
-pub fn locker_share(
+#[tauri::command]
+pub async fn locker_share(
     app: AppHandle,
     state: State<'_, AppState>,
+    id: String,
+    password: Option<String>,
+) -> Result<LockerShareOut> {
+    with_locker_io(app, &state, move |app, state| locker_share_work(app, state, id, password)).await
+}
+
+pub(super) fn locker_share_work(
+    app: AppHandle,
+    state: &AppState,
     id: String,
     password: Option<String>,
 ) -> Result<LockerShareOut> {
@@ -503,8 +549,12 @@ pub fn locker_share(
     Ok(result)
 }
 
-#[tauri::command(async)]
-pub fn locker_revoke_share(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+#[tauri::command]
+pub async fn locker_revoke_share(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+    with_locker_io(app, &state, move |app, state| locker_revoke_share_work(app, state, id)).await
+}
+
+pub(super) fn locker_revoke_share_work(app: AppHandle, state: &AppState, id: String) -> Result<()> {
     ensure_writes_allowed(&state)?;
     let (_session, vault) = v2::capture(&state)?;
     v2::stop_share(&state, &vault, &id)?;
@@ -512,8 +562,12 @@ pub fn locker_revoke_share(app: AppHandle, state: State<'_, AppState>, id: Strin
     Ok(())
 }
 
-#[tauri::command(async)]
-pub fn locker_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+#[tauri::command]
+pub async fn locker_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+    with_locker_io(app, &state, move |app, state| locker_delete_work(app, state, id)).await
+}
+
+pub(super) fn locker_delete_work(app: AppHandle, state: &AppState, id: String) -> Result<()> {
     ensure_writes_allowed(&state)?;
     let (_session, vault) = v2::capture(&state)?;
     v2::delete(&state, &vault, &id)?;
@@ -542,13 +596,9 @@ fn worker_view_of(vault: &crate::vault::Vault) -> Result<LockerWorkerView> {
 }
 
 fn cloud_sync_bucket(state: &AppState, vault: &crate::vault::Vault) -> (String, bool) {
-    let app_cfg = recover_lock(&state.config).clone();
-    let Some(mut sync) = app_cfg.cloud_sync.clone() else {
+    let Ok(Some(sync)) = effective_storage_config(state, vault) else {
         return (String::new(), false);
     };
-    if sync.secret_access_key.trim().is_empty() {
-        sync.secret_access_key = store::cloud_sync_secret(vault).ok().flatten().unwrap_or_default();
-    }
     (sync.bucket.trim().to_string(), sync.has_usable_secret())
 }
 
@@ -560,7 +610,7 @@ pub fn locker_get_worker_config(state: State<'_, AppState>) -> Result<LockerWork
 
 #[tauri::command(async)]
 pub fn locker_save_worker_config(
-    app: AppHandle,
+    _app: AppHandle,
     state: State<'_, AppState>,
     base_url: String,
     secret: Option<String>,
@@ -568,28 +618,47 @@ pub fn locker_save_worker_config(
 ) -> Result<LockerWorkerView> {
     ensure_writes_allowed(&state)?;
     let (_session, vault) = v2::capture(&state)?;
-    let mut secrets = store::load_secrets(&vault)?;
+    let _mutation = recover_lock(&v2::MUTATION);
     let base = base_url.trim().trim_end_matches('/').to_string();
-    secrets.locker_worker_base_url = if base.is_empty() { None } else { Some(base) };
-    if clear_secret.unwrap_or(false) {
-        secrets.locker_worker_secret = None;
-    } else if let Some(secret) = secret.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        secrets.locker_worker_secret = Some(secret);
-    }
-    store::save_secrets(&vault, &secrets)?;
-    publish(app);
+    store::transaction(&vault, || {
+        v2::ensure_current(&state, &vault)?;
+        let mut secrets = store::load_secrets(&vault)?;
+        let changed = secrets.locker_worker_base_url.as_deref().unwrap_or("") != base;
+        if changed {
+            if let Some(reason) = storage_change_blocker(&vault)? { return Err(AppError::Invalid(reason)); }
+            secrets.locker_worker_secret = None;
+            secrets.locker_worker_workers_dev_url = None;
+        }
+        if !base.is_empty() {
+            let parsed = reqwest::Url::parse(&base).map_err(|_| AppError::Invalid("取件服务地址无效".into()))?;
+            if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none()
+                || !parsed.username().is_empty() || parsed.password().is_some()
+                || parsed.query().is_some() || parsed.fragment().is_some() {
+                return Err(AppError::Invalid("取件服务地址需为不含凭据、查询或片段的 HTTP(S) 地址".into()));
+            }
+        }
+        secrets.locker_worker_base_url = if base.is_empty() { None } else { Some(base.clone()) };
+        if clear_secret.unwrap_or(false) {
+            secrets.locker_worker_secret = None;
+        } else if let Some(secret) = secret.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            secrets.locker_worker_secret = Some(secret);
+        }
+        stamp_connection(&mut secrets);
+        v2::ensure_current(&state, &vault)?;
+        store::save_secrets(&vault, &secrets)
+    })?;
     worker_view_of(&vault)
 }
 
 #[tauri::command(async)]
 pub async fn locker_probe_worker(
+    app: AppHandle,
     state: State<'_, AppState>,
     url: String,
 ) -> Result<LockerProbeResult> {
-    let proxy = proxy_of(&state);
-    tauri::async_runtime::spawn_blocking(move || deploy::probe_worker(&url, proxy.as_ref()))
-        .await
-        .map_err(|e| AppError::Other(format!("连通性测试中断：{e}")))?
+    with_locker_io(app, &state, move |_app, state| {
+        deploy::probe_worker(&url, proxy_of(state).as_ref())
+    }).await
 }
 
 #[tauri::command(async)]

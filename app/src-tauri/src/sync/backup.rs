@@ -309,6 +309,7 @@ pub fn import_backup(
             AccountData::default()
         };
         if merge {
+            crate::commands::locker::ensure_storage_merge_allowed(vault, &current_secrets, &payload.secrets)?;
             crate::sync::engine::reject_totp_conflicts(
                 &current_secrets,
                 &payload.secrets,
@@ -388,7 +389,9 @@ pub fn import_backup(
             } else {
                 LockerData::default()
             };
-            store::save_locker(vault, &crate::model::merge_locker_data(current, locker))?;
+            let merged_locker = crate::model::merge_locker_data(current, locker);
+            crate::commands::locker::ensure_storage_entries_compatible(&current_secrets, &merged_locker)?;
+            store::save_locker(vault, &merged_locker)?;
         }
 
         // 2. 恢复 keys

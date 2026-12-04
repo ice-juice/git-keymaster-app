@@ -1238,6 +1238,7 @@ fn pull_from_cloud_resolving(
         let local_acc = store::load_accounts(vault)?;
         let mut remote_totp_for_merge = remote_totp_snap.clone().unwrap_or_default();
         if let Some(mut remote_secrets) = remote_secrets_snap.clone() {
+            crate::commands::locker::ensure_storage_merge_allowed(vault, &current_secrets, &remote_secrets)?;
             let backup = decisions.map(|_| (current_secrets.totp_seeds.clone(), local_totp.clone()));
             conflicts::prepare_merge(
                 &format!("{}:{}", vault.workspace_id(), s3.sync_scope_id()),
@@ -1293,6 +1294,7 @@ fn pull_from_cloud_resolving(
         } else {
             local_locker
         };
+        crate::commands::locker::ensure_storage_entries_compatible(&current_secrets, &merged_locker)?;
         // 云端旧快照会把已删钥匙的口令和密文一起拉下来。墓碑生效后把这两样清掉，避免列表和 ssh-keys/ 又长出来。
         for id in current_data.deleted_keys.keys() {
             current_secrets.key_passphrases.remove(id);
@@ -2225,6 +2227,11 @@ fn stable_state_hash(
         "giteePat": secrets.gitee_pat,
         "totpSeeds": seeds,
         "accountSecrets": account_secrets,
+        "lockerStorage": secrets.locker_storage,
+        "lockerConnectionRevision": secrets.locker_connection_revision,
+        "lockerWorkerBaseUrl": secrets.locker_worker_base_url,
+        "lockerWorkerSecret": secrets.locker_worker_secret,
+        "lockerWorkerWorkersDevUrl": secrets.locker_worker_workers_dev_url,
         "totpEntries": totp_entries,
         "totpSeedResolutions": totp.seed_resolutions,
         "accountEntries": account_entries,

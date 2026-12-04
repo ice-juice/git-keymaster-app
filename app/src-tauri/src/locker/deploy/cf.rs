@@ -8,13 +8,24 @@ use crate::error::{AppError, Result};
 use crate::net;
 use reqwest::blocking::multipart::{Form, Part};
 use serde_json::{json, Value};
+use std::sync::Arc;
 use std::time::Duration;
+use zeroize::Zeroize;
 
 const API: &str = "https://api.cloudflare.com/client/v4";
 
 pub struct CfClient {
     http: reqwest::blocking::Client,
     token: String,
+    script_name: String,
+    owner_tag: Option<String>,
+    request_guard: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    r2_jurisdiction: Option<String>,
+}
+impl Drop for CfClient {
+    fn drop(&mut self) {
+        self.token.zeroize();
+    }
 }
 
 impl CfClient {
@@ -33,7 +44,86 @@ impl CfClient {
         let http = builder
             .build()
             .map_err(|e| AppError::Invalid(format!("创建 Cloudflare 客户端失败: {e}")))?;
-        Ok(Self { http, token })
+        Ok(Self {
+            http,
+            token,
+            script_name: assets::SCRIPT_NAME.into(),
+            owner_tag: None,
+            request_guard: None,
+            r2_jurisdiction: None,
+        })
+    }
+
+    pub fn for_script(
+        token: &str,
+        proxy: Option<&NetworkProxy>,
+        script_name: &str,
+    ) -> Result<Self> {
+        if script_name.is_empty()
+            || script_name.len() > 63
+            || !script_name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err(AppError::Invalid("取件服务名称无效".into()));
+        }
+        let mut client = Self::new(token, proxy)?;
+        client.script_name = script_name.into();
+        Ok(client)
+    }
+
+    pub fn set_owner(&mut self, task_id: &str) -> Result<()> {
+        uuid::Uuid::parse_str(task_id).map_err(|_| AppError::Invalid("部署归属标识无效".into()))?;
+        self.owner_tag = Some(task_id.into());
+        Ok(())
+    }
+
+    pub fn set_request_guard(&mut self, guard: Arc<dyn Fn() -> bool + Send + Sync>) {
+        self.request_guard = Some(guard);
+    }
+    pub fn set_r2_jurisdiction(&mut self, jurisdiction: &str) -> Result<()> {
+        self.r2_jurisdiction = match jurisdiction {
+            "default" => None,
+            "eu" | "us" | "fedramp" => Some(jurisdiction.into()),
+            _ => return Err(AppError::Invalid("R2 辖区无效".into())),
+        };
+        Ok(())
+    }
+    fn check_request_guard(&self) -> Result<()> {
+        if self.request_guard.as_ref().is_some_and(|guard| !guard()) {
+            return Err(AppError::Locked);
+        }
+        Ok(())
+    }
+
+    fn check_script_owner(&self, account_id: &str) -> Result<()> {
+        let Some(owner) = self.owner_tag.as_deref() else {
+            return Ok(());
+        };
+        let (status, body) = self.get_status(&format!(
+            "/accounts/{account_id}/workers/scripts/{}/settings",
+            self.script_name
+        ))?;
+        if status == 404 {
+            return Ok(());
+        }
+        let value = parse_cf(status, &body)?;
+        let ours = value
+            .get("result")
+            .and_then(|v| v.get("bindings"))
+            .and_then(Value::as_array)
+            .is_some_and(|bindings| {
+                bindings.iter().any(|b| {
+                    b.get("name").and_then(Value::as_str) == Some("GKM_SETUP_OWNER")
+                        && b.get("text").and_then(Value::as_str) == Some(owner)
+                })
+            });
+        if !ours {
+            return Err(AppError::Invalid(
+                "存在同名取件服务，但归属标识不匹配；已阻止覆盖".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn list_accounts(&self) -> Result<Vec<LockerCfAccount>> {
@@ -148,7 +238,9 @@ impl CfClient {
     }
 
     pub fn upload_script(&self, account_id: &str, bucket: &str, db_id: &str) -> Result<()> {
-        let metadata = json!({
+        self.check_script_owner(account_id)?;
+        self.check_request_guard()?;
+        let mut metadata = json!({
             "main_module": "index.js",
             "compatibility_date": assets::compatibility_date(),
             "bindings": [
@@ -156,6 +248,15 @@ impl CfClient {
                 { "type": "r2_bucket", "name": assets::R2_BINDING, "bucket_name": bucket },
             ],
         });
+        if let Some(owner) = &self.owner_tag {
+            metadata["bindings"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"type":"plain_text","name":"GKM_SETUP_OWNER","text":owner}));
+        }
+        if let Some(jurisdiction) = &self.r2_jurisdiction {
+            metadata["bindings"][1]["jurisdiction"] = json!(jurisdiction);
+        }
         let part = Part::text(assets::WORKER_SCRIPT.to_string())
             .file_name("index.js")
             .mime_str("application/javascript+module")
@@ -163,7 +264,10 @@ impl CfClient {
         let form = Form::new()
             .text("metadata", metadata.to_string())
             .part("index.js", part);
-        let url = format!("{API}/accounts/{account_id}/workers/scripts/{}", assets::SCRIPT_NAME);
+        let url = format!(
+            "{API}/accounts/{account_id}/workers/scripts/{}",
+            self.script_name
+        );
         let resp = self
             .http
             .put(url)
@@ -187,7 +291,7 @@ impl CfClient {
         self.put(
             &format!(
                 "/accounts/{account_id}/workers/scripts/{}/secrets",
-                assets::SCRIPT_NAME
+                self.script_name
             ),
             json!({
                 "name": assets::HMAC_SECRET_NAME,
@@ -202,7 +306,7 @@ impl CfClient {
         self.put(
             &format!(
                 "/accounts/{account_id}/workers/scripts/{}/schedules",
-                assets::SCRIPT_NAME
+                self.script_name
             ),
             json!([{ "cron": assets::CRON }]),
         )?;
@@ -214,20 +318,21 @@ impl CfClient {
         self.post(
             &format!(
                 "/accounts/{account_id}/workers/scripts/{}/subdomain",
-                assets::SCRIPT_NAME
+                self.script_name
             ),
             json!({ "enabled": true }),
-        )
-        .ok();
+        )?;
         Ok(format!(
             "https://{}.{}.workers.dev",
-            assets::SCRIPT_NAME,
-            subdomain
+            self.script_name, subdomain
         ))
     }
 
     fn ensure_subdomain(&self, account_id: &str, account_name: &str) -> Result<String> {
-        if let Ok(v) = self.get(&format!("/accounts/{account_id}/workers/subdomain")) {
+        let (status, body) =
+            self.get_status(&format!("/accounts/{account_id}/workers/subdomain"))?;
+        if (200..=299).contains(&status) {
+            let v = parse_cf(status, &body)?;
             if let Some(sub) = v
                 .get("result")
                 .and_then(|r| r.get("subdomain"))
@@ -236,11 +341,15 @@ impl CfClient {
             {
                 return Ok(sub.to_string());
             }
+        } else if status != 404 {
+            return Err(map_cf_err(status, &body));
         }
         let candidates = subdomain_candidates(account_name, account_id);
         let mut last_err = AppError::Invalid("注册 workers.dev 子域失败".into());
         for name in candidates {
-            match self.post(
+            // Cloudflare's account subdomain creation endpoint is PUT. The
+            // script subdomain enable endpoint above is a separate POST API.
+            match self.put(
                 &format!("/accounts/{account_id}/workers/subdomain"),
                 json!({ "subdomain": name }),
             ) {
@@ -267,6 +376,7 @@ impl CfClient {
     }
 
     fn get_status(&self, path: &str) -> Result<(u16, String)> {
+        self.check_request_guard()?;
         let resp = self
             .http
             .get(format!("{API}{path}"))
@@ -285,12 +395,15 @@ impl CfClient {
     }
 
     fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
+        self.check_request_guard()?;
         let mut req = self
             .http
             .request(method, format!("{API}{path}"))
             .header("Authorization", format!("Bearer {}", self.token));
         if let Some(body) = body {
-            req = req.header("content-type", "application/json").body(body.to_string());
+            req = req
+                .header("content-type", "application/json")
+                .body(body.to_string());
         }
         let resp = req
             .send()
@@ -302,7 +415,9 @@ impl CfClient {
 }
 
 fn result_array(v: &Value) -> Option<&Vec<Value>> {
-    v.get("result").and_then(|r| r.as_array()).or_else(|| v.as_array())
+    v.get("result")
+        .and_then(|r| r.as_array())
+        .or_else(|| v.as_array())
 }
 
 fn d1_id(v: &Value) -> Option<String> {
@@ -379,6 +494,22 @@ mod tests {
     fn subdomain_falls_back_when_name_is_symbols() {
         let got = subdomain_candidates("***", "abcdef123456");
         assert!(got.iter().any(|s| s.starts_with("locker")));
-        assert!(got.iter().all(|s| s.chars().all(|c| c.is_ascii_alphanumeric())));
+        assert!(got
+            .iter()
+            .all(|s| s.chars().all(|c| c.is_ascii_alphanumeric())));
+    }
+    #[test]
+    fn invalidated_session_blocks_every_rest_entry_before_network() {
+        let mut client = CfClient::for_script("test-token", None, "test-worker").unwrap();
+        client.set_request_guard(Arc::new(|| false));
+        assert!(matches!(client.list_accounts(), Err(AppError::Locked)));
+        assert!(matches!(
+            client.query_d1("test-account", "test-db", "SELECT 1"),
+            Err(AppError::Locked)
+        ));
+        assert!(matches!(
+            client.upload_script("test-account", "test-bucket", "test-db"),
+            Err(AppError::Locked)
+        ));
     }
 }

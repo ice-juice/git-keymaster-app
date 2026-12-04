@@ -10,6 +10,7 @@ pub mod gh_cli;
 pub mod github_auth;
 pub mod locale;
 pub mod locker;
+pub mod cloudflare;
 pub mod notes;
 pub mod onboarding;
 pub mod proxy;
@@ -174,7 +175,10 @@ impl AppState {
         Self::with_config(config)
     }
 
-    fn with_config(config: AppConfig) -> Self {
+    /// Explicit configuration construction for isolated native acceptance tools.
+    /// Does not load/migrate the current user's application configuration.
+    #[doc(hidden)]
+    pub fn with_config(config: AppConfig) -> Self {
         AppState {
             github_auth: std::sync::Arc::new(crate::github_auth::manager::AuthManager::default()),
             reset_busy: AtomicBool::new(false),

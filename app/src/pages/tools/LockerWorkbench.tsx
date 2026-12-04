@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Check,
   Clock3,
+  Cloud,
   Copy,
   Download,
   File,
@@ -30,7 +31,7 @@ import {
   type LockerTtlChoice,
 } from "../../shared/lockerUi";
 import { formatBytes } from "../../shared/hooks/useFilesModel";
-import { ConfirmDialog, InfoTip } from "../../ui/common";
+import { ConfirmDialog } from "../../ui/common";
 import { ReauthDialog } from "../../ui/ReauthDialog";
 import { ToolSubPage } from "./ToolsShared";
 import { LockerConnectionSettings } from "./LockerConnectionSettings";
@@ -84,7 +85,7 @@ function Workbench({
         {m.writesLocked && (
           <div className="locker-v2-alert warning">{tr("readOnly")}</div>
         )}
-        {m.screen !== "home" && m.screen !== "service" && (
+        {m.screen !== "home" && m.screen !== "service" && m.screen !== "settings" && (
           <div className="locker-v2-taskbar">
             <button type="button" className="btn ghost sm" onClick={m.goHome}>
               <ArrowLeft size={15} />
@@ -113,7 +114,8 @@ function Workbench({
         {m.screen === "service" && (
           <LockerConnectionSettings
             disabled={m.writesLocked}
-            onClose={() => m.setScreen("settings")}
+            initialMode="manual"
+            onClose={m.goHome}
             onChanged={m.onConfigChanged}
           />
         )}
@@ -147,76 +149,34 @@ function Home({ m }: { m: Model }) {
   const pending = [...knownOperations.values()].filter(
     (operation) => operation.status !== "completed",
   );
+  const firstConnection = !m.loading && Boolean(m.connection) && !m.storageReady &&
+    !m.connectionError && !m.listError && m.items.length === 0 && pending.length === 0;
+  const connectionProblem = m.connectionError || m.connection?.error;
+  const connectionLabel = !m.connection ? tr("checking") : connectionProblem ||
+    (!m.storageReady ? tr("storageNeeded") : !m.serviceReady ? tr("serviceNeeded") :
+      m.connection.storageVerified && m.connection.serviceVerified ? tr("connectionAvailable") : tr("connectionConfigured"));
   return (
     <>
-      <div className="locker-v2-statusbar">
-        <div className="locker-v2-row">
-          <span>
-            <i className={m.storageReady ? "ok" : "warn"} />
-            {tr("cloudStorage")} ·{" "}
-            {m.connection?.storageVerified
-              ? tr("verified")
-              : m.storageReady
-                ? tr("configured")
-                : tr("notConfigured")}
-          </span>
-          <span>
-            <i className={m.serviceReady ? "ok" : "warn"} />
-            {tr("pickupService")} ·{" "}
-            {m.connection?.serviceVerified
-              ? tr("verified")
-              : m.serviceReady
-                ? tr("ready")
-                : tr("unavailable")}
-          </span>
+      {!firstConnection && <div className={`locker-v2-statusbar ${connectionProblem ? "has-error" : ""}`}>
+        <div className="locker-connection-overview" role="status">
+          {connectionProblem ? <TriangleAlert size={17} /> : <Cloud size={17} />}
+          <span>{connectionLabel}</span>
         </div>
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={() => m.setScreen("settings")}
-        >
-          <Settings2 size={15} />
-          {tr("connectionSettings")}
+        <button type="button" className="btn ghost sm" onClick={() => m.setScreen("settings")}>
+          <Settings2 size={15} />{tr("connectionSettings")}
         </button>
-      </div>
-      {(!m.storageReady ||
-        !m.serviceReady ||
-        m.connectionError ||
-        m.connection?.error) && (
-        <div className="locker-v2-alert warning">
-          <TriangleAlert size={17} />
-          <div>
-            {m.connectionError ||
-              m.connection?.error ||
-              tr(
-                !m.storageReady
-                  ? "storageNeeded"
-                  : m.connection?.protocolVersion &&
-                      m.connection.protocolVersion < 2
-                    ? "legacyService"
-                    : "serviceNeeded",
-              )}
-          </div>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => m.setScreen("settings")}
-          >
-            {tr("connectionSettings")}
-          </button>
-        </div>
-      )}
+      </div>}
       <div className="locker-v2-toolbar">
         <div className="locker-v2-row">
-          <button
+          {!firstConnection && <button
             type="button"
             className="btn primary"
-            disabled={m.writesLocked}
+            disabled={m.writesLocked || !m.storageReady}
             onClick={m.openPut}
           >
             <Plus size={16} />
             {tr("deposit")}
-          </button>
+          </button>}
           <button
             type="button"
             className="btn"
@@ -227,7 +187,7 @@ function Home({ m }: { m: Model }) {
             {tr("take")}
           </button>
         </div>
-        <div className="locker-v2-row">
+        {!firstConnection && <div className="locker-v2-row">
           <span className="locker-v2-small">
             {tr("activeCount", {
               count: m.items.filter((item) => !lockerAccessEnded(item, m.tick))
@@ -242,8 +202,18 @@ function Home({ m }: { m: Model }) {
           >
             <RefreshCw size={15} />
           </button>
-        </div>
+        </div>}
       </div>
+      {firstConnection && <section className="locker-v2-panel locker-first-connection">
+        <Cloud size={30} />
+        <h3>{tr("firstConnectionTitle")}</h3>
+        <div className="locker-v2-row">
+          <button type="button" className="btn primary" disabled={m.writesLocked} onClick={() => m.setScreen("settings")}>
+            <Cloud size={16} />{tr("connectCloudflare")}
+          </button>
+          <button type="button" className="btn" disabled={m.writesLocked} onClick={() => m.setScreen("service")}>{tr("manualConfiguration")}</button>
+        </div>
+      </section>}
       {pending.length > 0 && (
         <details className="locker-v2-recovery">
           <summary>
@@ -289,7 +259,7 @@ function Home({ m }: { m: Model }) {
           </button>
         </div>
       )}
-      <section className="locker-v2-panel locker-v2-list">
+      {!firstConnection && <section className="locker-v2-panel locker-v2-list">
         <div className="locker-v2-filters">
           <div className="locker-v2-tabs">
             {(["active", "ended", "all"] as const).map((value) => (
@@ -370,7 +340,7 @@ function Home({ m }: { m: Model }) {
               </button>
             </div>
           ))
-        ) : (
+        ) : m.listError ? null : (
           <div className="locker-v2-empty">
             <Inbox size={32} />
             <h3>
@@ -390,21 +360,10 @@ function Home({ m }: { m: Model }) {
               >
                 {tr("clearSearch")}
               </button>
-            ) : (
-              m.filter !== "ended" && (
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={m.writesLocked}
-                  onClick={m.openPut}
-                >
-                  {tr("deposit")}
-                </button>
-              )
-            )}
+            ) : null}
           </div>
         )}
-      </section>
+      </section>}
       <div className="locker-v2-footer">
         <span>
           <ShieldCheck size={14} />
@@ -1398,81 +1357,8 @@ function Detail({ m }: { m: Model }) {
 }
 
 function Connections({ m }: { m: Model }) {
-  const { tr } = m;
-  return (
-    <>
-      <div className="locker-v2-heading">
-        <h2>{tr("connectionSettings")} <InfoTip label={tr("connectionSettings")}>{tr("connectionHint")}</InfoTip></h2>
-      </div>
-      <div className="locker-v2-grid">
-        <div className="locker-v2-stack">
-          <section className="locker-v2-panel locker-v2-form">
-            <h3>1. {tr("cloudStorage")}</h3>
-            <span className={`locker-v2-badge ${m.storageReady ? "" : "warn"}`}>
-              {m.connection?.storageVerified
-                ? tr("verified")
-                : m.storageReady
-                  ? tr("configured")
-                  : tr("notConfigured")}
-            </span>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => m.navigate("/sync")}
-            >
-              {tr("setupCloud")}
-            </button>
-          </section>
-          <section className="locker-v2-panel locker-v2-form">
-            <h3>2. {tr("pickupService")}</h3>
-            <span className={`locker-v2-badge ${m.serviceReady ? "" : "warn"}`}>
-              {m.connection?.serviceVerified
-                ? tr("verified")
-                : m.serviceReady
-                  ? tr("ready")
-                  : tr("unavailable")}
-            </span>
-            <p className="locker-v2-small">{tr("serviceNeeded")}</p>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => m.setScreen("service")}
-            >
-              {tr("configService")}
-            </button>
-          </section>
-        </div>
-        <aside className="locker-v2-panel locker-v2-summary">
-          <h3>{tr("testConnection")}</h3>
-          <button
-            type="button"
-            className="btn"
-            disabled={m.checking}
-            onClick={() => void m.checkConnections()}
-          >
-            <RefreshCw size={16} />
-            {m.checking ? tr("checking") : tr("testConnection")}
-          </button>
-          {(m.connectionError || m.connection?.error) && (
-            <div className="locker-v2-alert warning">
-              {m.connectionError || m.connection?.error}
-            </div>
-          )}
-          {m.connection?.checkedAt && (
-            <p className="locker-v2-small">
-              {tr("lastChecked", {
-                time: new Date(m.connection.checkedAt).toLocaleTimeString(
-                  m.i18n.language,
-                ),
-              })}
-            </p>
-          )}
-        </aside>
-      </div>
-    </>
-  );
+  return <LockerConnectionSettings disabled={m.writesLocked} onClose={m.goHome} onChanged={m.onConfigChanged} />;
 }
-
 function VaultPicker({ m }: { m: Model }) {
   const { tr } = m;
   return (

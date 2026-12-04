@@ -1,5 +1,6 @@
 .locker-v2 {
   container-type: inline-size;
+  container-name: locker;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -660,4 +661,39 @@ html[data-platform="mobile"] .locker-v2 .input {
   .locker-v2-tabs > button {
     min-height: 44px;
   }
+}
+
+.locker-connection { display: grid; gap: 18px; }
+.locker-connection .locker-v2-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.locker-connection-choice { display: grid; gap: 14px; padding: 24px; max-width: 780px; }
+.locker-connection-choice h3 { margin: 0 0 4px; }
+.locker-storage-option { display: flex; align-items: center; gap: 14px; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); cursor: pointer; }
+.locker-storage-option.selected { border-color: var(--accent); background: var(--accent-soft); }
+.locker-storage-option > input { flex: 0 0 18px; width: 18px; height: 18px; accent-color: var(--accent); }
+.locker-storage-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.locker-storage-option strong { font-weight: 600; }
+.locker-storage-option .locker-v2-small { margin-top: 5px; }
+.locker-connection-actions { padding-top: 8px; }
+.locker-connection-manual { display: grid; gap: 18px; }
+.locker-connection-manual .locker-v2-form > h3 { margin: 0; }
+.locker-connection-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.locker-connection-field { display: grid; gap: 7px; min-width: 0; }
+.locker-connection .input { min-width: 0; width: 100%; }
+.locker-connection-verify { display: flex; gap: 12px; align-items: center; }
+.locker-connection .btn.primary, .locker-first-connection .btn.primary { box-shadow: none; background: var(--accent); }
+.locker-connection-overview { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.locker-connection-overview > svg { flex-shrink: 0; color: var(--text-soft); }
+.locker-v2-statusbar.has-error { background: var(--amber-soft); }
+.locker-first-connection { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding: 32px; min-height: 210px; }
+.locker-first-connection > svg { color: var(--accent); }
+.locker-first-connection h3 { margin: 0; }
+@container locker (max-width: 710px) {
+  .locker-connection-fields { grid-template-columns: minmax(0, 1fr); }
+  .locker-connection-choice, .locker-first-connection { padding: 20px; }
+  .locker-connection .locker-v2-heading { flex-wrap: wrap; }
+}
+@container locker (max-width: 420px) {
+  .locker-storage-option { padding: 14px; gap: 10px; }
+  .locker-storage-option > svg { display: none; }
+  .locker-connection-actions { align-items: stretch; flex-direction: column; }
 }
