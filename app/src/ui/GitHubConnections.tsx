@@ -6,9 +6,9 @@ import { api } from "../lib/ipc";
 import { writeClipboard } from "../lib/clipboard";
 import { useApp } from "../store";
 import { acceptGitHubAttempt, githubConnectionUsable, terminalGitHubPhases } from "../shared/githubAuthState";
-import { ConfirmDialog } from "./common";
+import { ConfirmDialog, InfoTip } from "./common";
 
-export function GitHubConnectionsPanel({ onSelect, selectedId, disabled: externallyBusy = false }: { onSelect?: (connection: GitHubConnection | null) => void; selectedId?: string; disabled?: boolean }) {
+export function GitHubConnectionsPanel({ onSelect, selectedId, disabled: externallyBusy = false, onBusyChange }: { onSelect?: (connection: GitHubConnection | null) => void; selectedId?: string; disabled?: boolean; onBusyChange?: (busy: boolean) => void }) {
   const { t } = useTranslation();
   const { status } = useApp();
   const workspace = status?.unlocked ? status.workspaceId : null;
@@ -112,28 +112,23 @@ export function GitHubConnectionsPanel({ onSelect, selectedId, disabled: externa
 
   const inProgress = !!attempt && !terminalGitHubPhases.has(attempt.phase);
   const disabled = busy || inProgress || externallyBusy;
+  useEffect(() => { onBusyChange?.(busy || inProgress); return () => onBusyChange?.(false); }, [busy, inProgress, onBusyChange]);
   const remaining = Math.max(0, Math.ceil((attempt?.expiresAt ?? 0) - now / 1000));
 
   if (!workspace) return <div className="callout info sm">{t("githubAuth.unlockFirst")}</div>;
 
   return <section className="stack" aria-label={t("githubAuth.title")}>
-    <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
-      <Link2 size={24} aria-hidden="true" style={{ flexShrink: 0 }} />
-      <div className="stack" style={{ gap: 5 }}>
-        <div>{t("githubAuth.intro")}</div>
-        <div className="muted sm">{t("githubAuth.independent")}</div>
-      </div>
-    </div>
     {view && !view.configured && <div className="callout info sm">{t("githubAuth.notConfigured")}</div>}
     <div className="row" style={{ flexWrap: "wrap" }}>
       <button type="button" className="btn primary" disabled={disabled || !view?.configured || !view.supported} onClick={() => void start()}>
-        <Link2 size={16} aria-hidden="true" />{t("githubAuth.connect")}
+        <Link2 size={16} aria-hidden="true" />{t(view?.connections.length ? "githubAuth.addAccount" : "githubAuth.connect")}
       </button>
+      <InfoTip label={t("githubAuth.title")}>{t("githubAuth.intro")}</InfoTip>
       <button type="button" className="btn ghost" disabled={busy} onClick={() => void perform(async () => { await refresh(); })}>
         <RefreshCw size={15} aria-hidden="true" />{t("common.refresh")}
       </button>
     </div>
-    {attempt && <div className="callout info stack" aria-live="polite" style={{ gap: 10 }}>
+    {attempt && attempt.phase !== "connected" && <div className="callout info stack" aria-live="polite" style={{ gap: 10 }}>
       <div style={{ fontWeight: 600 }}>{t(`githubAuth.phases.${attempt.phase}`)}</div>
       {attempt.userCode && <>
         <div className="mono" style={{ fontSize: 26, letterSpacing: ".1em", overflowWrap: "anywhere" }}>{attempt.userCode}</div>
@@ -165,31 +160,48 @@ export function GitHubConnectionsPanel({ onSelect, selectedId, disabled: externa
     </div>}
     {error && <div className="callout danger sm" role="alert">{error}</div>}
     {notice && <div className="callout good sm" role="status">{notice}</div>}
-    {view?.connections.length === 0 && <div className="muted sm">{t("githubAuth.empty")}</div>}
-    {view?.connections.map((connection) => <div key={connection.id} className="callout stack" style={{ gap: 8 }}>
-      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-        <strong>@{connection.user.login}</strong>
-        <span className="muted sm">{t(`githubAuth.states.${connection.state}`)}</span>
-      </div>
-      <div className="muted sm">{connection.bound ? t("githubAuth.bound") : t("githubAuth.unbound")}</div>
-      <div className="muted sm" style={{ overflowWrap: "anywhere" }}>{t("githubAuth.grantedScopes", { scopes: connection.scopes.join(", ") || t("githubAuth.noScopes") })}</div>
-      {!connection.matchesBuild && <div className="callout info sm">{t("githubAuth.otherBuild")}</div>}
-      <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-        {onSelect && <button type="button" className={`btn sm ${selectedId === connection.id ? "primary" : ""}`} disabled={disabled || !githubConnectionUsable(connection)} onClick={() => onSelect(connection)}>
-          {selectedId === connection.id ? t("githubAuth.selected") : t("githubAuth.useAccount")}
-        </button>}
-        {!connection.bound && connection.matchesBuild && connection.state !== "disconnectPending" && <button type="button" className="btn sm" disabled={disabled} onClick={() => void perform(async () => {
-          const epoch = generation.current; const bound = await githubAuth.bind(connection.id, workspace, connection.user.id);
-          if (epoch === generation.current) { await refresh(); if (epoch === generation.current) onSelect?.(bound); }
-        })}>{t("githubAuth.bind")}</button>}
-        {connection.bound && connection.matchesBuild && <>
-          <button type="button" className="btn sm" disabled={disabled || connection.state === "disconnectPending"} onClick={() => void perform(async () => { await githubAuth.verify(connection.id); await refresh(); })}>{t("githubAuth.verify")}</button>
-          <button type="button" className="btn ghost sm" disabled={disabled || connection.state === "disconnectPending"} onClick={() => void start(connection)}>{t("githubAuth.reconnect")}</button>
-          <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => { setError(""); setDisconnect({ connection, mode: "workspace" }); }}>{t("githubAuth.unbind")}</button>
-        </>}
-        <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => { setError(""); setDisconnect({ connection, mode: "device" }); }}>{t("githubAuth.disconnect")}</button>
-      </div>
-    </div>)}
+    {view?.connections.map((connection) => {
+      const canManage = connection.bound && connection.matchesBuild;
+      const needsVerify = connection.state === "savePending" || connection.state === "needsVerification";
+      const needsReconnect = connection.state === "needsReconnect" || connection.state === "limited";
+      const verify = <button type="button" className={`btn sm ${needsVerify ? "primary" : ""}`} disabled={disabled || connection.state === "disconnectPending"} onClick={() => void perform(async () => { await githubAuth.verify(connection.id); await refresh(); })}>{t("githubAuth.verify")}</button>;
+      const reconnect = <button type="button" className={`btn sm ${needsReconnect ? "primary" : "ghost"}`} disabled={disabled || connection.state === "disconnectPending" || !view.configured} onClick={() => void start(connection)}>{t("githubAuth.reconnect")}</button>;
+      return <div key={connection.id} className="callout stack" data-testid="github-connection-card" style={{ gap: 10 }}>
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <strong style={{ overflowWrap: "anywhere" }}>@{connection.user.login}</strong>
+          <span className="muted sm">{t(`githubAuth.states.${connection.state}`)}</span>
+        </div>
+        {!connection.bound && <div className="muted sm">{t("githubAuth.unbound")}</div>}
+        {!connection.matchesBuild && <div className="callout info sm">{t("githubAuth.otherBuild")}</div>}
+        {(onSelect || (!connection.bound && connection.matchesBuild && connection.state !== "disconnectPending") || (canManage && (needsVerify || needsReconnect))) && <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+          {onSelect && <button type="button" className={`btn sm ${selectedId === connection.id ? "primary" : ""}`} disabled={disabled || !githubConnectionUsable(connection)} onClick={() => onSelect(connection)}>
+            {selectedId === connection.id ? t("githubAuth.selected") : t("githubAuth.useAccount")}
+          </button>}
+          {!connection.bound && connection.matchesBuild && connection.state !== "disconnectPending" && <button type="button" className="btn primary sm" disabled={disabled} onClick={() => void perform(async () => {
+            const epoch = generation.current; const bound = await githubAuth.bind(connection.id, workspace, connection.user.id);
+            if (epoch === generation.current) { await refresh(); if (epoch === generation.current) onSelect?.(bound); }
+          })}>{t("githubAuth.bind")}</button>}
+          {canManage && needsVerify && verify}
+          {canManage && needsReconnect && reconnect}
+        </div>}
+        <details>
+          <summary>{t("githubAuth.connectionDetails")}</summary>
+          <div className="stack" style={{ marginTop: 10 }}>
+            {connection.bound && <div className="muted sm">{t("githubAuth.bound")}</div>}
+            <div className="muted sm" style={{ overflowWrap: "anywhere" }}>{t("githubAuth.grantedScopes", { scopes: connection.scopes.join(", ") || t("githubAuth.noScopes") })}</div>
+            {canManage && !needsVerify && <div>{verify}</div>}
+          </div>
+        </details>
+        <details>
+          <summary>{t("githubAuth.moreActions")}</summary>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+            {canManage && !needsReconnect && reconnect}
+            {canManage && <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => { setError(""); setDisconnect({ connection, mode: "workspace" }); }}>{t("githubAuth.unbind")}</button>}
+            <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => { setError(""); setDisconnect({ connection, mode: "device" }); }}>{t("githubAuth.disconnect")}</button>
+          </div>
+        </details>
+      </div>;
+    })}
     {!!view?.pendingCleanupCount && <div className="callout info sm stack">
       <div>{t("githubAuth.cleanupPending", { count: view.pendingCleanupCount })}</div>
       <button type="button" className="btn sm" disabled={disabled} onClick={() => void perform(async () => { await githubAuth.cleanup(); await refresh(); })}>{t("githubAuth.retryCleanup")}</button>
@@ -205,12 +217,12 @@ export function GitHubConnectionsPanel({ onSelect, selectedId, disabled: externa
           })}>{t("githubAuth.recover")}</button>
           <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => { setError(""); setOrphanCleanup(true); }}>{t("githubAuth.cleanupUnused")}</button>
         </div>
+        <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} onClick={() => void perform(async () => { await api.openUrl("https://github.com/settings/applications"); })}>
+          <ExternalLink size={14} aria-hidden="true" />{t("githubAuth.manageAuthorization")}
+        </button>
+        <div className="muted sm">{t("githubAuth.authorizationHint")}</div>
       </div>
     </details>
-    <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} onClick={() => void perform(async () => { await api.openUrl("https://github.com/settings/applications"); })}>
-      <ExternalLink size={14} aria-hidden="true" />{t("githubAuth.manageAuthorization")}
-    </button>
-    <div className="muted sm">{t("githubAuth.authorizationHint")}</div>
     {disconnect && <ConfirmDialog title={t(disconnect.mode === "device" ? "githubAuth.disconnect" : "githubAuth.unbind")}
       confirmLabel={t(disconnect.mode === "device" ? "githubAuth.disconnect" : "githubAuth.unbind")}
       message={t(disconnect.mode === "device" ? "githubAuth.disconnectConfirm" : "githubAuth.unbindConfirm", { login: disconnect.connection.user.login, count: disconnect.connection.bindingCount })}

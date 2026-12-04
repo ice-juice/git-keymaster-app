@@ -1,0 +1,34 @@
+{
+  "recordedOn": "2026-12-04",
+  "sourceCommit": "6f8a87a95d49c8b720046f0fef2d54077a7f8101",
+  "sourceDirty": true,
+  "sourceDigest": "ae84582d75d6e3c464f10bda5ffaffca8b4a420f0d8c37ed1dd3a8d28e15abfd",
+  "binarySha256": "c50c62104e41e6bdaf82d66dd17832bbebad67d8233770d5d8d67844cb16d652",
+  "frontendAsset": "/assets/index-DiQGOxen.js",
+  "buildProfile": "Windows dev with tauri/custom-protocol",
+  "frontendBuild": "passed",
+  "nativeBuild": "passed",
+  "nativeBuildWarnings": [
+    "unused import collect_blob_hashes in sync/engine.rs"
+  ],
+  "startup": {
+    "title": "御钥师",
+    "frontendMatches": true,
+    "hasDraft": true,
+    "draftMatches": true,
+    "initialized": true,
+    "unlocked": true,
+    "workspaceConfigured": true,
+    "connectionCount": 1,
+    "checkedAt": "2026-12-04T02:22:27.542Z"
+  },
+  "visibleCheck": {
+    "route": "#/identities/new",
+    "compactOAuthVisible": true,
+    "draftStep": 2,
+    "managementButtons": 0
+  },
+  "realPublicKeyUploadTested": false,
+  "realOrganizationImportTested": false,
+  "releasePublished": false
+}

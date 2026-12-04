@@ -1,0 +1,46 @@
+{
+  "sourceCommit": "6f8a87a95d49c8b720046f0fef2d54077a7f8101",
+  "sourceDirty": true,
+  "sourceKind": "verified baseline plus Git connection UI and cancellation fixes",
+  "sourceDigest": "69bf68f0e2dee7f20a524db8f66499f4275beefc7c6aec70ff264b5e5625b433",
+  "sourceDigestKind": "baseline-plus-overlay-hashes",
+  "overlayHashes": {
+    "app/src/pages/NewIdentity.tsx": "9be3480b11e89f4430d09e51635e640dff8ab0e2a1f439537832076c18150ef3",
+    "app/src/pages/Settings.shared.tsx": "ac5747aa1fd9d421a83a5f7360a9d19ac447b2766d8bf7a27d4bf0a90a3e0e27",
+    "app/src/pages/Settings.mobile.tsx": "1e295bea5650562a47726ab45fc2997fa63637df9ab8e69f12621b94f042d746",
+    "app/src/ui/GitPlatformAccounts.tsx": "7c611093e1fb007290cd2527accbc0bbb69ada7e2bb708603a842e3c9a3c5562",
+    "app/src/ui/GitHubConnections.tsx": "4f87fa46010eda80884a6ef19e0fa5cbc8f6b49a2ec57a24774b27ccef02bad0",
+    "app/src/shared/githubAuthState.ts": "f06bd95bf0d06894e8075cbaf0e93bb254e2c827ab833dfad8bc27cf872722a9",
+    "app/src/locales/github-auth.zh.json": "93fd111813391c17f1105c77d1c47409579ade357579790bf0d96ac3de7c96d2",
+    "app/src/locales/github-auth.en.json": "366e6ed8475fd65f1da3e29ef383637b93f77aa9eed8698352b2fcc6df648705",
+    "app/src/ui/githubAuthHarness.tsx": "d273d1e57e0fdbfdc6c696d997ff4c38767c2be2747e2c9628fa06d9d2cdeb0d"
+  },
+  "sha256": "f504c5212e74c1517358fca7d927a7ce2c6467505658c3e9986f6398c23c1f83",
+  "frontendAsset": "/assets/index-CiSunoDB.js",
+  "builtAt": "2026-12-04T02:56:02.982150+00:00",
+  "frontendBuild": "passed",
+  "nativeBuild": "passed",
+  "nativeBuildWarnings": [
+    "unused import collect_blob_hashes in sync/engine.rs"
+  ],
+  "runtime": {
+    "title": "御钥师",
+    "frontendMatches": true,
+    "hasDraft": true,
+    "draftMatches": true,
+    "initialized": true,
+    "unlocked": false,
+    "workspaceConfigured": true,
+    "connectionCount": null,
+    "checkedAt": "2026-12-04T02:57:13.983Z"
+  },
+  "latestState": {
+    "cancelledResidueCleared": true,
+    "draftPresent": false,
+    "workspaceLocked": true,
+    "settingsVisible": false,
+    "verification": "rebuilt resources loaded; unlocked UI still requires user unlock"
+  },
+  "realGitHubMutationsPerformed": false,
+  "releasePublished": false
+}

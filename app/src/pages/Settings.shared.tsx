@@ -3,7 +3,7 @@ export { GhCliSettings } from "../ui/GhCliSettings";
 import { useEffect, useRef, useState } from "react";
 import { OnboardingSettingsCard } from "../ui/OnboardingSettingsCard";
 import { RecoveryKeyRotation } from "../ui/RecoveryKeyRotation";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { OptionSelect } from "../ui/OptionSelect";
 import { getVersion } from "@tauri-apps/api/app";
@@ -13,19 +13,19 @@ import {
   FolderKanban,
   Rocket,
   AlertTriangle,
-  ExternalLink,
   Globe,
   RefreshCw,
   Cloud,
   FileCog,
   Play,
   Fingerprint,
+  Link2,
+  Terminal,
 } from "lucide-react";
 import {
   api,
   errMessage,
   type BiometricStatus,
-  type GitProvider,
   type NetworkProxy,
   type ProxyTestResult,
   type SecurityChecklist,
@@ -35,7 +35,6 @@ import {
   type UpdateCheckResult,
   type UpdateSource,
 } from "../lib/ipc";
-import { copyWithClear, isNeedReauth, tryBiometricReauth } from "../lib/secretsUi";
 import { notifyClipboardWatchChanged } from "../shared/clipboardWatch";
 import { useApp } from "../store";
 import { THEME_OPTIONS } from "../lib/theme";
@@ -51,316 +50,15 @@ import {
 import { clampMaskKeep, MAX_MASK_KEEP, MIN_MASK_KEEP } from "../shared/maskAccount";
 import { PageHead, Card, FieldLabel, Badge, ErrorDialog, InfoTip } from "../ui/common";
 import { UpdateNotesDialog } from "../ui/UpdateNotesDialog";
-import { PatGuideDialog } from "../ui/PatGuideDialog";
-import { ReauthDialog } from "../ui/ReauthDialog";
 import { LanguageCard } from "../ui/LanguageCard";
 import { isMobilePlatform } from "../lib/platform";
-import { GitHubConnectionsPanel } from "../ui/GitHubConnections";
+import { GitPlatformAccounts } from "../ui/GitPlatformAccounts";
+export { GithubPatSettings } from "../ui/GitPlatformAccounts";
 
 function closeActionLabel(action: "tray" | "quit" | null | undefined, t: (key: string) => string): string {
   if (action === "tray") return t("settings.closeTray");
   if (action === "quit") return t("settings.closeQuit");
   return t("settings.closeAsk");
-}
-
-const PAT_PROVIDERS: { id: GitProvider; tokenUrl: string }[] = [
-  { id: "github", tokenUrl: "https://github.com/settings/tokens/new" },
-  { id: "gitlab", tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens" },
-  { id: "gitee", tokenUrl: "https://gitee.com/profile/personal_access_tokens" },
-];
-
-const PAT_MASK = "••••••••••••••••••••";
-
-export function GithubPatSettings({ writesLocked }: { writesLocked: boolean }) {
-  const { t } = useTranslation();
-  const [provider, setProvider] = useState<GitProvider>("github");
-  const [configured, setConfigured] = useState(false);
-  const [login, setLogin] = useState("");
-  const [token, setToken] = useState("");
-  const [revealed, setRevealed] = useState<string | null>(null);
-  const [plain, setPlain] = useState(false);
-  const [replacing, setReplacing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [msg, setMsg] = useState("");
-  const [guideOpen, setGuideOpen] = useState(false);
-  const [reauth, setReauth] = useState<null | ((pw: string) => Promise<void>)>(null);
-  const reauthCancel = useRef<(() => void) | null>(null);
-  const platLabel = t(`pat.platform.${provider}`);
-  const showSaved = configured && !replacing;
-
-  async function refresh(next = provider) {
-    const s = await api.gitPatStatus(next);
-    setConfigured(s.configured);
-    if (!s.configured) {
-      setLogin("");
-      setRevealed(null);
-      setPlain(false);
-      setReplacing(false);
-    }
-  }
-
-  async function withAuth<T>(fn: (pw?: string) => Promise<T>): Promise<T | undefined> {
-    try {
-      return await fn();
-    } catch (e) {
-      if (!isNeedReauth(e)) {
-        setErr(errMessage(e));
-        return;
-      }
-      if (await tryBiometricReauth()) {
-        try {
-          return await fn();
-        } catch (err) {
-          if (!isNeedReauth(err)) {
-            setErr(errMessage(err));
-            return;
-          }
-        }
-      }
-      return await new Promise<T | undefined>((resolve) => {
-        reauthCancel.current = () => {
-          reauthCancel.current = null;
-          setReauth(null);
-          resolve(undefined);
-        };
-        setReauth(() => async (pw: string) => {
-          try {
-            const r = await fn(pw);
-            reauthCancel.current = null;
-            setReauth(null);
-            resolve(r);
-          } catch (err) {
-            throw new Error(errMessage(err));
-          }
-        });
-      });
-    }
-  }
-
-  async function ensureRevealed(): Promise<string | undefined> {
-    if (revealed) return revealed;
-    const token = await withAuth((pw) => api.revealGitPat(provider, pw));
-    if (token) setRevealed(token);
-    return token;
-  }
-
-  useEffect(() => {
-    refresh(provider).catch((e) => setErr(errMessage(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider]);
-
-  async function save() {
-    if (!token.trim()) return setErr(t("pat.needToken", { platform: platLabel }));
-    setErr("");
-    setMsg("");
-    setBusy(true);
-    try {
-      await api.setGitPat(provider, token.trim());
-      const name = await api.testGitPat(provider);
-      setLogin(name);
-      setConfigured(true);
-      setToken("");
-      setRevealed(null);
-      setPlain(false);
-      setReplacing(false);
-      setMsg(t("pat.saved", { name, platform: platLabel }));
-    } catch (e) {
-      setErr(errMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function test() {
-    setErr("");
-    setMsg("");
-    setBusy(true);
-    try {
-      const name = await api.testGitPat(provider);
-      setLogin(name);
-      setMsg(t("pat.tested", { name, platform: platLabel }));
-    } catch (e) {
-      setErr(errMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function clear() {
-    setErr("");
-    setMsg("");
-    setBusy(true);
-    try {
-      await api.clearGitPat(provider);
-      setConfigured(false);
-      setLogin("");
-      setToken("");
-      setRevealed(null);
-      setPlain(false);
-      setReplacing(false);
-      setMsg(t("pat.cleared"));
-    } catch (e) {
-      setErr(errMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const tokenPage = PAT_PROVIDERS.find((p) => p.id === provider)?.tokenUrl ?? PAT_PROVIDERS[0].tokenUrl;
-
-  return (
-    <div className="stack">
-      <ErrorDialog message={err} onClose={() => setErr("")} />
-      {msg && <div className="callout info">{msg}</div>}
-      {guideOpen && (
-        <PatGuideDialog provider={provider} tokenUrl={tokenPage} onClose={() => setGuideOpen(false)} />
-      )}
-      {reauth && (
-        <ReauthDialog
-          hint={t("pat.reauthHint")}
-          onCancel={() => reauthCancel.current?.()}
-          onConfirm={(pw) => reauth(pw)}
-        />
-      )}
-
-      <div className="field">
-        <FieldLabel name={t("pat.platformLabel")} tip={t(`pat.cardHint.${provider}`)} />
-        <div className="row" style={{ flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-          <OptionSelect
-            title={t("pat.platformLabel")}
-            value={provider}
-            onChange={(next) => {
-              setProvider(next as GitProvider);
-              setToken("");
-              setRevealed(null);
-              setPlain(false);
-              setReplacing(false);
-              setMsg("");
-              setErr("");
-            }}
-            options={PAT_PROVIDERS.map((p) => ({
-              value: p.id,
-              label: t(`pat.platform.${p.id}`),
-            }))}
-          />
-          <button type="button" className="btn ghost sm" onClick={() => setGuideOpen(true)}>
-            {t("pat.guideOpen")}
-          </button>
-          <button type="button" className="btn ghost sm" onClick={() => api.openUrl(tokenPage)}>
-            <ExternalLink size={12} style={{ marginRight: 3 }} />
-            {t("pat.openTokenPage", { platform: platLabel })}
-          </button>
-        </div>
-      </div>
-      <div className="kv">
-        <span className="muted">{t("pat.status")}</span>
-        <span>
-          {configured ? (
-            <Badge kind="good">{t("pat.configured")} {login ? `· ${login}` : ""}</Badge>
-          ) : (
-            <Badge kind="warn">{t("pat.unconfigured")}</Badge>
-          )}
-        </span>
-      </div>
-      <div className="field">
-        <FieldLabel
-          name={showSaved ? t("pat.savedToken") : t("pat.newToken")}
-          tip={t(`pat.tokenTip.${provider}`)}
-        />
-        {showSaved ? (
-          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-            <input
-              className="input mono"
-              type={plain && revealed ? "text" : "password"}
-              autoComplete="off"
-              readOnly
-              value={plain && revealed ? revealed : PAT_MASK}
-              style={{ flex: 1, minWidth: 180, letterSpacing: plain && revealed ? "normal" : "0.12em" }}
-            />
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() => {
-                void (async () => {
-                  if (plain && revealed) {
-                    setPlain(false);
-                    return;
-                  }
-                  const got = await ensureRevealed();
-                  if (got) setPlain(true);
-                })();
-              }}
-            >
-              {plain && revealed ? t("pat.hide") : t("pat.show")}
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() => {
-                void (async () => {
-                  const got = await ensureRevealed();
-                  if (got) await copyWithClear(got);
-                })();
-              }}
-            >
-              {t("common.copy")}
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={busy || writesLocked}
-              onClick={() => {
-                setReplacing(true);
-                setToken("");
-                setRevealed(null);
-                setPlain(false);
-              }}
-            >
-              {t("pat.replace")}
-            </button>
-          </div>
-        ) : (
-          <input
-            className="input mono"
-            type="password"
-            autoComplete="off"
-            placeholder={t(`pat.tokenPh.${provider}`)}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-        )}
-      </div>
-      <div className="row" style={{ flexWrap: "wrap", marginTop: 4 }}>
-        {!showSaved && (
-          <button type="button" className="btn primary sm" disabled={busy || writesLocked || !token.trim()} onClick={() => void save()}>
-            {busy ? t("pat.working") : t("pat.saveTest")}
-          </button>
-        )}
-        {replacing && (
-          <button
-            type="button"
-            className="btn ghost sm"
-            disabled={busy}
-            onClick={() => {
-              setReplacing(false);
-              setToken("");
-            }}
-          >
-            {t("common.cancel")}
-          </button>
-        )}
-        <button type="button" className="btn sm" disabled={busy || !configured} onClick={() => void test()}>
-          {busy ? t("pat.working") : t("pat.test")}
-        </button>
-        <button type="button" className="btn ghost sm" disabled={busy || writesLocked || !configured} onClick={clear}>
-          {t("pat.clear")}
-        </button>
-      </div>
-    </div>
-  );
 }
 
 export function ClipboardWatchField() {
@@ -1079,7 +777,7 @@ function formatExpiry(iso: string | null): string {
   return d.toLocaleString();
 }
 
-type SettingsTab = "general" | "security" | "workspace" | "about" | "danger";
+type SettingsTab = "general" | "security" | "workspace" | "accounts" | "developer" | "about" | "danger";
 
 const SETTING_ANCHOR_TAB: Record<string, SettingsTab> = {
   "workspace-path": "workspace",
@@ -1280,6 +978,10 @@ export function SecurityChecklistCard({
 export function SettingsView() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const connectionTarget = searchParams.get("connect");
+  const fromIdentity = searchParams.get("from") === "identity";
+  const connectionAnchor = connectionTarget === "github" ? "github-connection" : connectionTarget === "pat" ? "git-pat" : null;
   const {
     status,
     refresh,
@@ -1291,9 +993,9 @@ export function SettingsView() {
     setUnlockAnimStyle,
     startUnlockAnim,
   } = useApp();
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(connectionAnchor ? "accounts" : "general");
   const [checklistNonce, setChecklistNonce] = useState(0);
-  const pendingAnchor = useRef<string | null>(null);
+  const pendingAnchor = useRef<string | null>(connectionAnchor);
 
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -1406,6 +1108,8 @@ export function SettingsView() {
     { id: "general", label: t("settings.nav.general"), icon: Palette },
     { id: "security", label: t("settings.nav.security"), icon: ShieldCheck },
     { id: "workspace", label: t("settings.nav.workspace"), icon: FolderKanban },
+    { id: "accounts", label: t("githubAuth.platformAccounts"), icon: Link2 },
+    ...(!isMobilePlatform() ? [{ id: "developer" as const, label: t("githubAuth.developerTools"), icon: Terminal }] : []),
     { id: "about", label: t("settings.nav.about"), icon: Rocket },
     { id: "danger", label: t("settings.nav.danger"), icon: AlertTriangle, danger: true },
   ];
@@ -2044,20 +1748,6 @@ export function SettingsView() {
                 </div>
               </Card>
 
-              {!isMobilePlatform() && <Card title={t("githubAuth.title")}>
-                <GitHubConnectionsPanel />
-              </Card>}
-
-              <Card title={t("settings.patTitle")}>
-                <GithubPatSettings writesLocked={!!status?.writesLocked} />
-              </Card>
-
-              {!isMobilePlatform() && (
-                <Card title={t("ghCli.title")} help={t("ghCli.hint")}>
-                  <GhCliSettings />
-                </Card>
-              )}
-
               <Card title={t("settings.backupTitle")}>
                 <div className="stack">
                   <div>
@@ -2076,6 +1766,11 @@ export function SettingsView() {
           )}
 
           {/* TAB 4: 关于与更新 */}
+          {activeTab === "accounts" && <GitPlatformAccounts writesLocked={!!status?.writesLocked} fromIdentity={fromIdentity} />}
+          {activeTab === "developer" && !isMobilePlatform() && <Card title={t("githubAuth.terminalTool")} help={t("githubAuth.terminalToolHint")}>
+            <GhCliSettings />
+          </Card>}
+
           {activeTab === "about" && <AboutUpdateCard />}
 
           {/* TAB 5: 高危区与还原 */}

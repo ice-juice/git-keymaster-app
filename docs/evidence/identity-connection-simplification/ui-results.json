@@ -1,0 +1,115 @@
+{
+  "kind": "synthetic-ipc-browser",
+  "results": [
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "zh",
+      "width": 980,
+      "pass": true,
+      "ipcCalls": 12
+    },
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "zh",
+      "width": 390,
+      "pass": true,
+      "ipcCalls": 12
+    },
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "en",
+      "width": 980,
+      "pass": true,
+      "ipcCalls": 12
+    },
+    {
+      "scenario": "connect-cancel-confirm-disconnect",
+      "language": "en",
+      "width": 390,
+      "pass": true,
+      "ipcCalls": 12
+    },
+    {
+      "scenario": "missing-client-id-disables-login",
+      "pass": true
+    },
+    {
+      "scenario": "native-save-failure-localized-no-implicit-fallback",
+      "pass": true
+    },
+    {
+      "scenario": "recovery-explicit-binding-and-cleanup-confirmation",
+      "pass": true
+    },
+    {
+      "scenario": "pending-save-guides-to-settings",
+      "pass": true
+    },
+    {
+      "scenario": "public-key-confirm-and-reconcile",
+      "pass": true
+    },
+    {
+      "scenario": "organization-pages-preserve-manual-input",
+      "pass": true
+    },
+    {
+      "scenario": "compact-oauth-preferred-over-pat-and-legacy-choice",
+      "width": 980,
+      "language": "zh",
+      "pass": true
+    },
+    {
+      "scenario": "compact-oauth-preferred-over-pat-and-legacy-choice",
+      "width": 390,
+      "language": "zh",
+      "pass": true
+    },
+    {
+      "scenario": "compact-oauth-preferred-over-pat-and-legacy-choice",
+      "width": 980,
+      "language": "en",
+      "pass": true
+    },
+    {
+      "scenario": "compact-oauth-preferred-over-pat-and-legacy-choice",
+      "width": 390,
+      "language": "en",
+      "pass": true
+    },
+    {
+      "scenario": "pat-only-upload",
+      "pass": true
+    },
+    {
+      "scenario": "settings-deeplink-and-draft-return",
+      "provider": "github",
+      "pass": true
+    },
+    {
+      "scenario": "settings-deeplink-and-draft-return",
+      "provider": "gitlab",
+      "pass": true
+    },
+    {
+      "scenario": "mobile-pat-settings-and-draft-return",
+      "pass": true
+    },
+    {
+      "scenario": "explicit-multi-account-selection-and-pending-pin",
+      "pass": true
+    },
+    {
+      "scenario": "metadata-failure-does-not-fallback-to-pat",
+      "pass": true
+    },
+    {
+      "scenario": "missing-pending-account-blocks-fallback",
+      "pass": true
+    },
+    {
+      "scenario": "late-metadata-after-lock-cannot-enable-upload",
+      "pass": true
+    }
+  ]
+}

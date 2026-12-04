@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { OnboardingSettingsCard } from "../ui/OnboardingSettingsCard";
 import { RecoveryKeyRotation } from "../ui/RecoveryKeyRotation";
 import { pushMobileBack } from "../shared/mobileBack";
@@ -41,12 +42,12 @@ import { OptionSelect } from "../ui/OptionSelect";
 import {
   FactoryResetPanel,
   ClipboardWatchField,
-  GithubPatSettings,
   ScreenshotSetting,
   SecurityChecklistCard,
 } from "./Settings.shared";
 import { LanguageChoiceRow } from "../ui/LanguageCard";
 import { MobileAboutUpdateCard } from "./MobileAboutUpdateCard";
+import { GitPlatformAccounts } from "../ui/GitPlatformAccounts";
 import { useAppName } from "../lib/config";
 import { useLocale } from "../lib/locale";
 
@@ -71,7 +72,9 @@ export function SettingsMobile() {
   const APP_NAME = useAppName();
   const { uiLocale } = useLocale();
   const m = useSettingsModel();
-  const [subSection, setSubSection] = useState<SubSection>(null);
+  const [searchParams] = useSearchParams();
+  const fromIdentity = searchParams.get("from") === "identity";
+  const [subSection, setSubSection] = useState<SubSection>(searchParams.get("connect") === "pat" ? "pat" : null);
   const [notesAutoSave, setNotesAutoSave] = useState(getNotesAutoSave);
   const [maskAccount, setMaskAccount] = useState(getMaskAccountMiddle);
   const [maskAccountKeep, setMaskAccountKeep] = useState(getMaskAccountKeep);
@@ -110,7 +113,7 @@ export function SettingsMobile() {
             <span>{t("settings.title")}</span>
           </button>
           <div className="m-subpage-title">
-            {subSection && t(`settings.sub.${subSection}`)}
+            {subSection === "pat" ? t("githubAuth.platformAccounts") : subSection && t(`settings.sub.${subSection}`)}
           </div>
         </div>
 
@@ -515,9 +518,7 @@ export function SettingsMobile() {
 
         {/* 9. GitHub PAT */}
         {subSection === "pat" && (
-          <Card title={t("settings.patTitle")}>
-            <GithubPatSettings writesLocked={!!m.status?.writesLocked} />
-          </Card>
+          <GitPlatformAccounts writesLocked={!!m.status?.writesLocked} fromIdentity={fromIdentity} />
         )}
 
         {/* 10. 关于与更新 */}
@@ -794,7 +795,7 @@ export function SettingsMobile() {
           <div className="m-settings-cell-icon" style={{ background: "rgba(99, 102, 241, 0.12)", color: "var(--accent)" }}>
             <Info size={16} />
           </div>
-          <span className="m-settings-cell-title">{t("settings.patCell")}</span>
+          <span className="m-settings-cell-title">{t("githubAuth.platformAccounts")}</span>
           <ChevronRight size={16} className="m-settings-cell-chevron" />
         </button>
 
