@@ -1,0 +1,116 @@
+{
+  "tag": "v1.14.1",
+  "sourceCommit": "4ba6e34faa9a62d5c74a24935d2e69a8770fbfee",
+  "runId": "47561018848",
+  "releaseId": 470617761,
+  "stableTag": "v1.13.1",
+  "assets": {
+    "Git.Keymaster_1.14.1_x64-setup.exe": {
+      "id": 838052695,
+      "bytes": 8247755,
+      "sha256": "b57c23f0239c9b7bccdc71e4e0ad6ab2c202bafc549f43baa5a0af644f49f3f9",
+      "updatedAt": "2026-12-05T20:03:11Z"
+    },
+    "Git.Keymaster.app.tar.gz": {
+      "id": 838066527,
+      "bytes": 23525836,
+      "sha256": "bcd57a49ac75ad765db734f61564632a093c41488a46a1bc99a196cd3ddd343a",
+      "updatedAt": "2026-12-05T20:07:32Z"
+    },
+    "Git.Keymaster_1.14.1_amd64.AppImage": {
+      "id": 838047125,
+      "bytes": 89713144,
+      "sha256": "22b9ec9063cea1290b0c9af2961775b2294f5cd00d73c183e6ae32d746099d85",
+      "updatedAt": "2026-12-05T20:01:32Z"
+    },
+    "Git.Keymaster_1.14.1_arm64-v8a.apk": {
+      "id": 838043655,
+      "bytes": 35280381,
+      "sha256": "5ca37fa2df0965459a8b974a82cfbec999a1038438b919a61ed9316b183fe22e",
+      "updatedAt": "2026-12-05T20:00:16Z"
+    },
+    "Git.Keymaster_1.14.1_x64.msi": {
+      "id": 838052693,
+      "bytes": 11653120,
+      "sha256": "c935405a166f66fb7937af6200c4f16d2faeec11237daf47c46c128c5ab59ff8",
+      "updatedAt": "2026-12-05T20:03:12Z"
+    },
+    "Git.Keymaster_1.14.1_universal.dmg": {
+      "id": 838066516,
+      "bytes": 23721625,
+      "sha256": "ae1764b5388208a563714476ca27d98a7a6fb7814fece9b8e89ad593924e5db8",
+      "updatedAt": "2026-12-05T20:07:32Z"
+    },
+    "Git.Keymaster_1.14.1_amd64.deb": {
+      "id": 838047120,
+      "bytes": 12549004,
+      "sha256": "17a6e945f81a321a6b2bece6af9de89a2e0c9ce5267ec04b43468f5c478e9b0c",
+      "updatedAt": "2026-12-05T20:01:30Z"
+    },
+    "Git.Keymaster_1.14.1-1.x86_64.rpm": {
+      "id": 838047118,
+      "bytes": 12549126,
+      "sha256": "3b3cdbf4b0c15489cd08718b1aadf51907b34bca966a495e7ff8a8a83dc1de9b",
+      "updatedAt": "2026-12-05T20:01:30Z"
+    },
+    "Git.Keymaster_1.14.1_x64-setup.exe.sig": {
+      "id": 838052697,
+      "bytes": 420,
+      "sha256": "4ce424136fd5c22b1f54eb4c439a6c4d07fdb3233a9ea4fe8d253bfdffd60819",
+      "updatedAt": "2026-12-05T20:03:11Z"
+    },
+    "Git.Keymaster.app.tar.gz.sig": {
+      "id": 838066518,
+      "bytes": 408,
+      "sha256": "e1417580b5216d410ff2085604b7b2c9ac5f7af363a22fbcb44a3058875f3070",
+      "updatedAt": "2026-12-05T20:07:31Z"
+    },
+    "Git.Keymaster_1.14.1_amd64.AppImage.sig": {
+      "id": 838047121,
+      "bytes": 424,
+      "sha256": "9c5ff0105471df84a34d17b7274b2932e20db3db48dd6d4747aa62d8c248ebb2",
+      "updatedAt": "2026-12-05T20:01:29Z"
+    },
+    "Git.Keymaster_1.14.1_arm64-v8a.apk.sig": {
+      "id": 838043657,
+      "bytes": 428,
+      "sha256": "4ceefeec68b80aeb3ec00cff27b55c30d4ad6fa1795a006178c86d27c691ee79",
+      "updatedAt": "2026-12-05T20:00:15Z"
+    },
+    "Git.Keymaster_1.14.1_x64.msi.sig": {
+      "id": 838052696,
+      "bytes": 420,
+      "sha256": "f7e523384eba58de6e53fcdaf994329b97635d3e13a437d63e3447caefa06c77",
+      "updatedAt": "2026-12-05T20:03:11Z"
+    },
+    "latest.json": {
+      "id": 838076902,
+      "bytes": 7333,
+      "sha256": "f3ab76dc34133b6a560ab163afa009b57dec8ca5e7f5d94f72aef44292272a64",
+      "updatedAt": "2026-12-05T20:10:48Z"
+    },
+    "latest-zh-CN.json": {
+      "id": 838076947,
+      "bytes": 7333,
+      "sha256": "f3ab76dc34133b6a560ab163afa009b57dec8ca5e7f5d94f72aef44292272a64",
+      "updatedAt": "2026-12-05T20:10:49Z"
+    },
+    "latest-en-US.json": {
+      "id": 838077004,
+      "bytes": 7333,
+      "sha256": "f3ab76dc34133b6a560ab163afa009b57dec8ca5e7f5d94f72aef44292272a64",
+      "updatedAt": "2026-12-05T20:10:50Z"
+    }
+  },
+  "signedPayloadsVerified": [
+    "Git.Keymaster_1.14.1_x64-setup.exe",
+    "Git.Keymaster.app.tar.gz",
+    "Git.Keymaster_1.14.1_amd64.AppImage",
+    "Git.Keymaster_1.14.1_arm64-v8a.apk",
+    "Git.Keymaster_1.14.1_x64.msi"
+  ],
+  "manifestVerified": true,
+  "aliasesIdentical": true,
+  "installationTested": false,
+  "publication": "validated-draft"
+}

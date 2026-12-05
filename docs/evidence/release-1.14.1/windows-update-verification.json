@@ -1,0 +1,18 @@
+{
+  "from": "1.14.0",
+  "to": "1.14.1",
+  "method": "Windows UI Automation on signed installed application",
+  "steps": [
+    "Original signed 1.14.0 window is responsive",
+    "Actual application check displayed the 1.14.1 update dialog",
+    "Actual native updater downloaded, verified and installed 1.14.1",
+    "Installed 1.14.1 restarted with a responsive native window",
+    "Existing encrypted account, password and group retained"
+  ],
+  "status": "passed",
+  "beforeSha256": "51ca6a5076ddc4a42557b07c5df52bdacb540d281a3432de5270c3534c584412",
+  "afterSha256": "c864da797603efa578398afda754ffccb5fc12c86b057b71a33b65850d91fac2",
+  "installedVersion": "1.14.1",
+  "runUrl": "https://github.com/ice-juice/git-keymaster-app/actions/runs/47567206599",
+  "testCommit": "131243e"
+}

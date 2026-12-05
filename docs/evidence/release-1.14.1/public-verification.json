@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "tag": "v1.14.1",
+  "sourceCommit": "4ba6e34faa9a62d5c74a24935d2e69a8770fbfee",
+  "anonymousDownloadsVerified": true,
+  "manifestSignatureVerified": true,
+  "windowsInstallerSignatureVerified": true,
+  "manifestAliasesIdentical": true,
+  "platformSlots": 6,
+  "stableLatestUrl": "https://github.com/ice-juice/git-keymaster-app/releases/tag/v1.13.1",
+  "manifestSha256": "f3ab76dc34133b6a560ab163afa009b57dec8ca5e7f5d94f72aef44292272a64",
+  "installerSha256": "b57c23f0239c9b7bccdc71e4e0ad6ab2c202bafc549f43baa5a0af644f49f3f9"
+}
