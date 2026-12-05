@@ -16,8 +16,12 @@ const report = { from: "1.14.0", to: "1.14.1", status: "running", steps: [] };
 const save = () => fs.writeFileSync(`${root}/result.json`, JSON.stringify(report, null, 2));
 const hash = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --enable-logging --log-file=${root}/webview.log`,
-  WEBVIEW2_USER_DATA_FOLDER: `${root}/webview`, RUST_BACKTRACE: "1" };
+const env = { ...process.env, RUST_BACKTRACE: "1" };
+// The disposable runner configures documented per-app WebView2 registry overrides.
+// Unlike child-only environment overrides, these also apply to the installer's restart.
+for (const name of Object.keys(env)) {
+  if (/^WEBVIEW2_/i.test(name)) delete env[name];
+}
 let launchCount = 0;
 function launch() {
   launchCount++;

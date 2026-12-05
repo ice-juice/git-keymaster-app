@@ -61,6 +61,16 @@ jobs:
           }
           # The entire hosted VM is disposable. Retain its real Windows profile
           # so WebView2/known folders agree with the registry and installed runtime.
+          # Use documented per-app overrides so NSIS RunAsUser restarts keep the
+          # same diagnostic endpoint without modifying either signed executable.
+          $policyRoot = 'HKCU:/Software/Policies/Microsoft/Edge/WebView2'
+          foreach ($setting in @('AdditionalBrowserArguments','UserDataFolder')) {
+            New-Item -Path "$policyRoot/$setting" -Force | Out-Null
+          }
+          foreach ($appId in @('git-keymaster.exe','com.jeck.gitkeymaster')) {
+            New-ItemProperty -Path "$policyRoot/AdditionalBrowserArguments" -Name $appId -Value '--remote-debugging-port=9236 --enable-logging --log-file=C:/gkm-update-qa/webview.log' -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path "$policyRoot/UserDataFolder" -Name $appId -Value 'C:/gkm-update-qa/webview' -PropertyType String -Force | Out-Null
+          }
           $installer = Start-Process -FilePath "$root/downloads/Git.Keymaster_1.14.0_x64-setup.exe" -ArgumentList '/S','/P','/NS','/D=C:\gkm-update-qa\app' -WindowStyle Hidden -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "Original install failed: $($installer.ExitCode)" }
           node scripts/test-windows-update-1.14.1.mjs
