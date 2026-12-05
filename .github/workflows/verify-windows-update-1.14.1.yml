@@ -1,0 +1,80 @@
+name: Verify Windows 1.14.0 to 1.14.1 update
+on:
+  push:
+    branches: [release]
+    paths: [.github/workflows/verify-windows-update-1.14.1.yml]
+  workflow_dispatch:
+concurrency:
+  group: verify-windows-update-1.14.1
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.repository == 'ice-juice/git-keymaster-app' && github.ref == 'refs/heads/release'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Wait for verified preview publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          for ($attempt = 0; $attempt -lt 90; $attempt++) {
+            $text = gh release view v1.14.1 --repo ice-juice/git-keymaster-app --json isDraft,isPrerelease 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              $release = $text | ConvertFrom-Json
+              if (-not $release.isDraft) {
+                if (-not $release.isPrerelease) { throw 'Expected preview release' }
+                break
+              }
+            }
+            if ($attempt -eq 89) { throw 'Preview was not published; no installation attempted' }
+            Start-Sleep -Seconds 30
+          }
+      - name: Download and authenticate the original signed NSIS installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory C:/gkm-update-qa/downloads -Force | Out-Null
+          gh release download v1.14.0 --repo ice-juice/git-keymaster-app --pattern 'Git.Keymaster_1.14.0_x64-setup.exe*' --dir C:/gkm-update-qa/downloads
+          if ($LASTEXITCODE -ne 0) { throw 'Original installer download failed' }
+          cargo build --locked --manifest-path scripts/preview-release-verifier/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Verifier build failed' }
+          & scripts/preview-release-verifier/target/debug/preview-release-verifier.exe C:/gkm-update-qa/downloads/Git.Keymaster_1.14.0_x64-setup.exe C:/gkm-update-qa/downloads/Git.Keymaster_1.14.0_x64-setup.exe.sig
+          if ($LASTEXITCODE -ne 0) { throw 'Original installer signature invalid' }
+      - name: Install original package then exercise the actual native updater and existing vault
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'C:/gkm-update-qa'
+          foreach ($part in @('roaming','local','p/AppData/Local','p/AppData/Roaming','temp','webview')) {
+            New-Item -ItemType Directory (Join-Path $root $part) -Force | Out-Null
+          }
+          $env:APPDATA = Join-Path $root 'roaming'
+          $env:LOCALAPPDATA = Join-Path $root 'local'
+          $env:USERPROFILE = Join-Path $root 'p'
+          $env:TEMP = Join-Path $root 'temp'
+          $env:TMP = $env:TEMP
+          $installer = Start-Process -FilePath "$root/downloads/Git.Keymaster_1.14.0_x64-setup.exe" -ArgumentList '/S','/P','/NS','/D=C:\gkm-update-qa\app' -WindowStyle Hidden -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Original install failed: $($installer.ExitCode)" }
+          node scripts/test-windows-update-1.14.1.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Native upgrade acceptance failed' }
+          Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*' | Where-Object { $_.DisplayName -eq '御钥师' } | Select-Object DisplayName,DisplayVersion,InstallLocation | ConvertTo-Json | Set-Content "$root/installed-version.json"
+      - name: Preserve update evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-1.14.0-to-1.14.1-update
+          path: |
+            C:/gkm-update-qa/result.json
+            C:/gkm-update-qa/installed-version.json
+            C:/gkm-update-qa/*.log
