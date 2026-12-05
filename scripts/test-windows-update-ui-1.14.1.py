@@ -42,7 +42,7 @@ try:
     report['beforeSha256'] = hashlib.sha256(EXE.read_bytes()).hexdigest()
     proc = subprocess.Popen([str(EXE)], cwd=EXE.parent)
     app = Application(backend='uia').connect(process=proc.pid, timeout=30)
-    window = app.top_window()
+    window = app.window(title_re='.*(御钥师|Git Keymaster).*')
     window.wait('visible ready',timeout=60)
     window.set_focus()
     step('Original signed 1.14.0 window is responsive')
@@ -74,7 +74,7 @@ try:
         if replacement: break
         time.sleep(1)
     assert replacement is not None, 'Updated application did not restart'
-    window = replacement
+    window = Application(backend='uia').connect(process=replacement.process_id()).window(handle=replacement.handle)
     window.wait('ready',timeout=30)
     step('Installed 1.14.1 restarted with a responsive native window')
     subprocess.run(['app/src-tauri/target/debug/examples/update_fixture.exe','verify'],check=True)
