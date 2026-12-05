@@ -295,6 +295,37 @@ jobs:
           gh release view "${GITHUB_REF_NAME}" --repo ice-juice/git-keymaster-app
           node scripts/sync-release-assets.mjs --pin-legacy "${GITHUB_REF_NAME}"
 
+  finalize-1-14-1-preview:
+    name: verify and publish v1.14.1 preview
+    needs: [build, build-android, pin-updater-json]
+    if: github.repository == 'ice-juice/git-keymaster-app' && github.ref == 'refs/tags/v1.14.1'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test manifest gates and build the actual application signature verifier
+        run: |
+          node --test scripts/test-finalize-v1.14.1-preview.mjs
+          cargo build --locked --manifest-path scripts/preview-release-verifier/Cargo.toml
+      - name: Verify release assets and publish only the v1.14.1 preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/finalize-v1.14.1-preview.mjs
+      - name: Retain release verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v1.14.1-preview-verification
+          path: .finalize-v1.14.1/*.json
+
   build-android:
     name: android
     needs: preflight
