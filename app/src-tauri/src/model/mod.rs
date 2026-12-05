@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+mod groups;
+use groups::{merge_assignments, merge_groups};
+pub use groups::{GroupAssignment, GroupTombstone};
+
 mod serde_maps {
     use serde::ser::{SerializeMap, Serializer};
     use serde::Serialize;
@@ -246,6 +250,8 @@ pub struct GroupMeta {
     pub name: String,
     pub color: Option<String>,
     pub sort_order: i32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub updated_at: String,
 }
 
 /// 保存分组表时，把条目上的旧分组名改成新名或清空（未分组）。
@@ -277,6 +283,10 @@ pub fn remap_entry_group(current: &mut Option<String>, remap: &GroupRemap) {
 pub struct TotpData {
     pub entries: Vec<TotpEntry>,
     pub groups: Vec<GroupMeta>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub deleted_groups: std::collections::BTreeMap<String, GroupTombstone>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub group_assignments: std::collections::BTreeMap<String, GroupAssignment>,
     #[serde(default, serialize_with = "serde_maps::ordered_string_map")]
     pub deleted_entries: HashMap<String, String>,
     /// Explicit decisions, encrypted with metadata and propagated to other devices.
@@ -298,6 +308,10 @@ pub struct TotpSeedResolution {
 pub struct AccountData {
     pub entries: Vec<AccountEntry>,
     pub groups: Vec<GroupMeta>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub deleted_groups: std::collections::BTreeMap<String, GroupTombstone>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub group_assignments: std::collections::BTreeMap<String, GroupAssignment>,
     #[serde(default, serialize_with = "serde_maps::ordered_string_map")]
     pub deleted_entries: HashMap<String, String>,
 }
@@ -409,6 +423,10 @@ impl FileEntry {
 pub struct FileData {
     pub entries: Vec<FileEntry>,
     pub groups: Vec<GroupMeta>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub deleted_groups: std::collections::BTreeMap<String, GroupTombstone>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub group_assignments: std::collections::BTreeMap<String, GroupAssignment>,
     #[serde(default, serialize_with = "serde_maps::ordered_string_map")]
     pub deleted_entries: HashMap<String, String>,
 }
@@ -438,6 +456,10 @@ pub struct NoteEntry {
 pub struct NoteData {
     pub entries: Vec<NoteEntry>,
     pub groups: Vec<GroupMeta>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub deleted_groups: std::collections::BTreeMap<String, GroupTombstone>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub group_assignments: std::collections::BTreeMap<String, GroupAssignment>,
     #[serde(default, serialize_with = "serde_maps::ordered_string_map")]
     pub deleted_entries: HashMap<String, String>,
 }
@@ -750,17 +772,15 @@ fn merge_tombstones(mut a: HashMap<String, String>, b: HashMap<String, String>) 
     a
 }
 
-fn merge_groups(mut local: Vec<GroupMeta>, remote: Vec<GroupMeta>) -> Vec<GroupMeta> {
-    for g in remote {
-        if !local.iter().any(|x| x.name == g.name) {
-            local.push(g);
-        }
-    }
-    local
-}
+#[cfg(test)]
+mod group_sync_tests;
 
-/// TOTP 条目按 updated_at 取新，墓碑传播删除；分组按名称去重后并集。
+/// TOTP 条目和分组按修改版本合并，墓碑传播删除及重命名。
 pub fn merge_totp_data(local: TotpData, remote: TotpData) -> TotpData {
+    let group_assignments = merge_assignments(local.group_assignments, remote.group_assignments);
+    let (groups, deleted_groups) = merge_groups(
+        local.groups, remote.groups, local.deleted_groups, remote.deleted_groups,
+    );
     let deleted = merge_tombstones(local.deleted_entries, remote.deleted_entries);
     let mut entries: HashMap<String, TotpEntry> = HashMap::new();
     for item in local.entries {
@@ -781,16 +801,24 @@ pub fn merge_totp_data(local: TotpData, remote: TotpData) -> TotpData {
             _ => true,
         })
         .collect();
-    TotpData {
+    let mut merged = TotpData {
         entries,
-        groups: merge_groups(local.groups, remote.groups),
+        groups,
+        deleted_groups,
+        group_assignments,
         deleted_entries: deleted,
         seed_resolutions: local.seed_resolutions.union(&remote.seed_resolutions).cloned().collect(),
-    }
+    };
+    merged.reconcile_group_references();
+    merged
 }
 
 /// 账号条目按 updated_at 取新，墓碑传播删除。
 pub fn merge_account_data(local: AccountData, remote: AccountData) -> AccountData {
+    let group_assignments = merge_assignments(local.group_assignments, remote.group_assignments);
+    let (groups, deleted_groups) = merge_groups(
+        local.groups, remote.groups, local.deleted_groups, remote.deleted_groups,
+    );
     let deleted = merge_tombstones(local.deleted_entries, remote.deleted_entries);
     let mut entries: HashMap<String, AccountEntry> = HashMap::new();
     for item in local.entries {
@@ -811,11 +839,15 @@ pub fn merge_account_data(local: AccountData, remote: AccountData) -> AccountDat
             _ => true,
         })
         .collect();
-    AccountData {
+    let mut merged = AccountData {
         entries,
-        groups: merge_groups(local.groups, remote.groups),
+        groups,
+        deleted_groups,
+        group_assignments,
         deleted_entries: deleted,
-    }
+    };
+    merged.reconcile_group_references();
+    merged
 }
 
 fn merge_named_entries<T, FGetId, FGetUpdated>(
@@ -852,8 +884,12 @@ where
 
 /// 文件保险库条目按 updated_at 取新，墓碑传播删除。
 pub fn merge_file_data(local: FileData, remote: FileData) -> FileData {
+    let group_assignments = merge_assignments(local.group_assignments, remote.group_assignments);
+    let (groups, deleted_groups) = merge_groups(
+        local.groups, remote.groups, local.deleted_groups, remote.deleted_groups,
+    );
     let deleted = merge_tombstones(local.deleted_entries, remote.deleted_entries);
-    FileData {
+    let mut merged = FileData {
         entries: merge_named_entries(
             local.entries,
             remote.entries,
@@ -861,9 +897,13 @@ pub fn merge_file_data(local: FileData, remote: FileData) -> FileData {
             |e| e.id.as_str(),
             |e| e.updated_at.as_str(),
         ),
-        groups: merge_groups(local.groups, remote.groups),
+        groups,
+        deleted_groups,
+        group_assignments,
         deleted_entries: deleted,
-    }
+    };
+    merged.reconcile_group_references();
+    merged
 }
 
 /// 剩余次数取更小的一侧。`None` 表示不限，有限次数比不限更严。
@@ -938,8 +978,12 @@ pub fn merge_locker_data(local: LockerData, remote: LockerData) -> LockerData {
 
 /// 备忘录条目按 updated_at 取新，墓碑传播删除。
 pub fn merge_note_data(local: NoteData, remote: NoteData) -> NoteData {
+    let group_assignments = merge_assignments(local.group_assignments, remote.group_assignments);
+    let (groups, deleted_groups) = merge_groups(
+        local.groups, remote.groups, local.deleted_groups, remote.deleted_groups,
+    );
     let deleted = merge_tombstones(local.deleted_entries, remote.deleted_entries);
-    NoteData {
+    let mut merged = NoteData {
         entries: merge_named_entries(
             local.entries,
             remote.entries,
@@ -947,9 +991,13 @@ pub fn merge_note_data(local: NoteData, remote: NoteData) -> NoteData {
             |e| e.id.as_str(),
             |e| e.updated_at.as_str(),
         ),
-        groups: merge_groups(local.groups, remote.groups),
+        groups,
+        deleted_groups,
+        group_assignments,
         deleted_entries: deleted,
-    }
+    };
+    merged.reconcile_group_references();
+    merged
 }
 
 fn qr_parts(

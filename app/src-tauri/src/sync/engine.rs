@@ -2173,6 +2173,15 @@ fn qr_state_json(data: &QrHistoryData) -> serde_json::Value {
     })
 }
 
+fn group_state_json(
+    groups: &[crate::model::GroupMeta],
+    deleted: &std::collections::BTreeMap<String, crate::model::GroupTombstone>,
+) -> serde_json::Value {
+    let mut groups: Vec<_> = groups.iter().collect();
+    groups.sort_by(|a, b| a.name.cmp(&b.name));
+    serde_json::json!({ "groups": groups, "deletedGroups": deleted })
+}
+
 fn stable_state_hash(
     data: &VaultData,
     secrets: &Secrets,
@@ -2233,10 +2242,18 @@ fn stable_state_hash(
         "lockerWorkerSecret": secrets.locker_worker_secret,
         "lockerWorkerWorkersDevUrl": secrets.locker_worker_workers_dev_url,
         "totpEntries": totp_entries,
+        "totpGroups": group_state_json(&totp.groups, &totp.deleted_groups),
+        "totpGroupAssignments": totp.group_assignments,
         "totpSeedResolutions": totp.seed_resolutions,
         "accountEntries": account_entries,
+        "accountGroups": group_state_json(&accounts.groups, &accounts.deleted_groups),
+        "accountGroupAssignments": accounts.group_assignments,
         "fileEntries": file_entries,
+        "fileGroups": group_state_json(&files.groups, &files.deleted_groups),
+        "fileGroupAssignments": files.group_assignments,
         "noteEntries": note_entries,
+        "noteGroups": group_state_json(&notes.groups, &notes.deleted_groups),
+        "noteGroupAssignments": notes.group_assignments,
         "qrHistory": qr_state_json(qr_history),
         "lockerEntries": locker_entries,
         "lockerDeleted": locker_deleted,
@@ -2258,9 +2275,21 @@ fn local_has_syncable_assets(vault: &Vault) -> Result<bool> {
         || !data.keys.is_empty()
         || !data.repos.is_empty()
         || !totp.entries.is_empty()
+        || !totp.groups.is_empty()
+        || !totp.deleted_groups.is_empty()
+        || !totp.group_assignments.is_empty()
         || !accounts.entries.is_empty()
+        || !accounts.groups.is_empty()
+        || !accounts.deleted_groups.is_empty()
+        || !accounts.group_assignments.is_empty()
         || !files.entries.is_empty()
+        || !files.groups.is_empty()
+        || !files.deleted_groups.is_empty()
+        || !files.group_assignments.is_empty()
         || !notes.entries.is_empty()
+        || !notes.groups.is_empty()
+        || !notes.deleted_groups.is_empty()
+        || !notes.group_assignments.is_empty()
         || !qr_history.scans.is_empty()
         || !qr_history.generations.is_empty()
         || !qr_history.deleted_scans.is_empty()

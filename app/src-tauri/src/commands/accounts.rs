@@ -325,12 +325,7 @@ pub fn account_save_groups(
     }
     store::transaction(v, || {
         let mut data = store::load_accounts(v)?;
-        if let Some(remap) = remap.as_ref() {
-            for entry in &mut data.entries {
-                crate::model::remap_entry_group(&mut entry.group, remap);
-            }
-        }
-        data.groups = groups;
+        data.replace_groups(groups, remap.as_ref())?;
         store::save_accounts(v, &data)?;
         Ok(())
     })?;

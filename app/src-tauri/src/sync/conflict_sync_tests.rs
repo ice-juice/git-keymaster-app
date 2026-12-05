@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[path = "group_sync_tests.rs"]
+mod group_sync_tests;
+
 #[derive(Default)]
 struct Objects {
     items: HashMap<String, (Vec<u8>, String)>,

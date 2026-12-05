@@ -486,14 +486,11 @@ pub fn note_save_groups(
     ensure_writes_allowed(&state)?;
     let vault = recover_lock(&state.vault);
     let v = unlocked_vault(&vault)?;
-    let mut data = store::load_notes(v)?;
-    if let Some(remap) = remap.as_ref() {
-        for entry in &mut data.entries {
-            crate::model::remap_entry_group(&mut entry.group, remap);
-        }
-    }
-    data.groups = groups;
-    store::save_notes(v, &data)?;
+    store::transaction(v, || {
+        let mut data = store::load_notes(v)?;
+        data.replace_groups(groups, remap.as_ref())?;
+        store::save_notes(v, &data)
+    })?;
     drop(vault);
     publish(app);
     Ok(())
