@@ -23,6 +23,9 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
       - name: Wait for verified preview publication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,6 +55,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Verifier build failed' }
           & scripts/preview-release-verifier/target/debug/preview-release-verifier.exe C:/gkm-update-qa/downloads/Git.Keymaster_1.14.0_x64-setup.exe C:/gkm-update-qa/downloads/Git.Keymaster_1.14.0_x64-setup.exe.sig
           if ($LASTEXITCODE -ne 0) { throw 'Original installer signature invalid' }
+      - name: Prepare encrypted fixture and Windows UI Automation
+        run: |
+          python -m pip install pywinauto==0.6.9
+          if ($LASTEXITCODE -ne 0) { throw 'UI Automation dependency failed' }
+          cargo build --locked --manifest-path app/src-tauri/Cargo.toml --example update_fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture build failed' }
+          & app/src-tauri/target/debug/examples/update_fixture.exe create
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture creation failed' }
       - name: Install original package then exercise the actual native updater and existing vault
         run: |
           $ErrorActionPreference = 'Stop'
@@ -61,19 +72,9 @@ jobs:
           }
           # The entire hosted VM is disposable. Retain its real Windows profile
           # so WebView2/known folders agree with the registry and installed runtime.
-          # Use documented per-app overrides so NSIS RunAsUser restarts keep the
-          # same diagnostic endpoint without modifying either signed executable.
-          $policyRoot = 'HKCU:/Software/Policies/Microsoft/Edge/WebView2'
-          foreach ($setting in @('AdditionalBrowserArguments','UserDataFolder')) {
-            New-Item -Path "$policyRoot/$setting" -Force | Out-Null
-          }
-          foreach ($appId in @('git-keymaster.exe','com.jeck.gitkeymaster')) {
-            New-ItemProperty -Path "$policyRoot/AdditionalBrowserArguments" -Name $appId -Value '--remote-debugging-port=9236 --enable-logging --log-file=C:/gkm-update-qa/webview.log' -PropertyType String -Force | Out-Null
-            New-ItemProperty -Path "$policyRoot/UserDataFolder" -Name $appId -Value 'C:/gkm-update-qa/webview' -PropertyType String -Force | Out-Null
-          }
           $installer = Start-Process -FilePath "$root/downloads/Git.Keymaster_1.14.0_x64-setup.exe" -ArgumentList '/S','/P','/NS','/D=C:\gkm-update-qa\app' -WindowStyle Hidden -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "Original install failed: $($installer.ExitCode)" }
-          node scripts/test-windows-update-1.14.1.mjs
+          python scripts/test-windows-update-ui-1.14.1.py
           if ($LASTEXITCODE -ne 0) { throw 'Native upgrade acceptance failed' }
           Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*' | Where-Object { $_.DisplayName -eq '御钥师' } | Select-Object DisplayName,DisplayVersion,InstallLocation | ConvertTo-Json | Set-Content "$root/installed-version.json"
       - name: Record native process and WebView diagnostics
@@ -97,3 +98,4 @@ jobs:
             C:/gkm-update-qa/native-window.json
             C:/gkm-update-qa/debug-listener.json
             C:/gkm-update-qa/*.log
+            C:/gkm-update-qa/*.png
