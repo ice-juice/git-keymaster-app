@@ -324,6 +324,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: v1.14.1-preview-verification
+          include-hidden-files: true
           path: .finalize-v1.14.1/*.json
 
   build-android:

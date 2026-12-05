@@ -69,6 +69,15 @@ jobs:
           node scripts/test-windows-update-1.14.1.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Native upgrade acceptance failed' }
           Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*' | Where-Object { $_.DisplayName -eq '御钥师' } | Select-Object DisplayName,DisplayVersion,InstallLocation | ConvertTo-Json | Set-Content "$root/installed-version.json"
+      - name: Record native process and WebView diagnostics
+        if: always()
+        run: |
+          $root = 'C:/gkm-update-qa'
+          if (Test-Path $root) {
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('git-keymaster.exe','msedgewebview2.exe') } | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Depth 4 | Set-Content "$root/native-processes.json"
+            Get-Process git-keymaster -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,MainWindowHandle,Responding | ConvertTo-Json | Set-Content "$root/native-window.json"
+            Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @(9222,9236) } | Select-Object LocalAddress,LocalPort,OwningProcess | ConvertTo-Json | Set-Content "$root/debug-listener.json"
+          }
       - name: Preserve update evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -77,4 +86,7 @@ jobs:
           path: |
             C:/gkm-update-qa/result.json
             C:/gkm-update-qa/installed-version.json
+            C:/gkm-update-qa/native-processes.json
+            C:/gkm-update-qa/native-window.json
+            C:/gkm-update-qa/debug-listener.json
             C:/gkm-update-qa/*.log

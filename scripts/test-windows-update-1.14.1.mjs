@@ -24,6 +24,9 @@ function launch() {
   const child = spawn(binary, [], { cwd: path.dirname(binary), env, windowsHide: true,
     stdio: ["ignore", fs.openSync(`${root}/app-${launchCount}.stdout.log`, "a"), fs.openSync(`${root}/app-${launchCount}.stderr.log`, "a")] });
   child.on("error", e => { report.launchError = e.message; save(); });
+  child.on("exit", (code, signal) => { report.appExit = {code,signal}; save(); });
+  report.processId = child.pid;
+  save();
   return child;
 }
 async function connect() {
@@ -32,6 +35,8 @@ async function connect() {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
       const pages = await response.json();
+      report.debugTargets = pages.map(p => ({type:p.type,url:p.url,title:p.title}));
+      save();
       const page = pages.find(p => p.type === "page" && /tauri\.localhost/.test(p.url));
       if (page) {
         const socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -57,10 +62,16 @@ async function connect() {
           if (result.exceptionDetails) throw Error("Native IPC failed: " + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
           return result.result.value;
         };
-        if (await evaluate("!!window.__TAURI_INTERNALS__?.invoke")) return { evaluate, close: () => socket.close() };
+        const ready = await evaluate("({ready:!!window.__TAURI_INTERNALS__?.invoke,url:location.href,state:document.readyState})");
+        report.nativeReadiness = ready;
+        save();
+        if (ready.ready) return { evaluate, close: () => socket.close() };
         socket.close();
       }
-    } catch { /* Runtime starts asynchronously; no application operation was sent yet. */ }
+    } catch (e) {
+      report.lastReadinessError = String(e.message);
+      save();
+    }
     await pause(1000);
   }
   throw Error("Installed native WebView was not ready");
