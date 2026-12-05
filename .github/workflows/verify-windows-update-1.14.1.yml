@@ -59,11 +59,8 @@ jobs:
           foreach ($part in @('roaming','local','p/AppData/Local','p/AppData/Roaming','temp','webview')) {
             New-Item -ItemType Directory (Join-Path $root $part) -Force | Out-Null
           }
-          $env:APPDATA = Join-Path $root 'roaming'
-          $env:LOCALAPPDATA = Join-Path $root 'local'
-          $env:USERPROFILE = Join-Path $root 'p'
-          $env:TEMP = Join-Path $root 'temp'
-          $env:TMP = $env:TEMP
+          # The entire hosted VM is disposable. Retain its real Windows profile
+          # so WebView2/known folders agree with the registry and installed runtime.
           $installer = Start-Process -FilePath "$root/downloads/Git.Keymaster_1.14.0_x64-setup.exe" -ArgumentList '/S','/P','/NS','/D=C:\gkm-update-qa\app' -WindowStyle Hidden -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "Original install failed: $($installer.ExitCode)" }
           node scripts/test-windows-update-1.14.1.mjs

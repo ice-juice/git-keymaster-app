@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
@@ -16,7 +16,7 @@ const report = { from: "1.14.0", to: "1.14.1", status: "running", steps: [] };
 const save = () => fs.writeFileSync(`${root}/result.json`, JSON.stringify(report, null, 2));
 const hash = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --enable-logging --log-file=${root}/webview.log`,
   WEBVIEW2_USER_DATA_FOLDER: `${root}/webview`, RUST_BACKTRACE: "1" };
 let launchCount = 0;
 function launch() {
@@ -70,6 +70,7 @@ async function connect() {
       }
     } catch (e) {
       report.lastReadinessError = String(e.message);
+      report.lastReadinessCause = String(e.cause?.message || e.cause?.code || "");
       save();
     }
     await pause(1000);
@@ -133,7 +134,11 @@ try {
   save();
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {
-  report.status = "failed"; report.error = String(error.message); save(); throw error;
+  report.status = "failed"; report.error = String(error.message);
+  try {
+    report.nativeDiagnostics = execFileSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('git-keymaster.exe','msedgewebview2.exe') } | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Depth 3; Get-Process git-keymaster -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,MainWindowHandle,Responding,SessionId | ConvertTo-Json; Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @(9222,9236) } | Select-Object LocalAddress,LocalPort,OwningProcess | ConvertTo-Json"], {encoding:"utf8", windowsHide:true, timeout:20000});
+  } catch (diagnosticError) { report.diagnosticError = diagnosticError.message; }
+  save(); throw error;
 } finally {
   connection?.close();
 }
