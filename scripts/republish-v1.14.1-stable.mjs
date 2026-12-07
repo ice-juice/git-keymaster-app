@@ -142,9 +142,10 @@ run("gh", [
   "--latest",
   ...uploads.map(name => path.join(outputDir, name)),
 ]);
-const release = JSON.parse(run("gh", ["release", "view", TAG, "--repo", REPO, "--json", "isDraft,isPrerelease,tagName,targetCommitish"]));
-if (release.isDraft || release.isPrerelease || release.tagName !== TAG || release.targetCommitish !== COMMIT) {
-  throw new Error(`release was not published on the verified commit: ${JSON.stringify(release)}`);
+const release = JSON.parse(run("gh", ["release", "view", TAG, "--repo", REPO, "--json", "isDraft,isPrerelease,tagName"]));
+const taggedCommit = run("gh", ["api", `repos/${REPO}/commits/${TAG}`, "--jq", ".sha"]);
+if (release.isDraft || release.isPrerelease || release.tagName !== TAG || taggedCommit !== COMMIT) {
+  throw new Error(`release was not published on the verified commit: ${JSON.stringify(release)} ${taggedCommit}`);
 }
 const latest = JSON.parse(run("gh", ["api", `repos/${REPO}/releases/latest`]));
 if (latest.tag_name !== TAG) throw new Error(`stable Latest is ${latest.tag_name}`);

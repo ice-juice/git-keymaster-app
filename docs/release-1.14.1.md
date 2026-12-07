@@ -1,6 +1,8 @@
 # 1.14.1 发布与更新验收
 
-状态：v1.14.1 已公开为 Pre-release，稳定 Latest 保持 v1.13.1。[下载发布包](https://github.com/ice-juice/git-keymaster-app/releases/tag/v1.14.1)。Windows 1.14.0 → 1.14.1 的真实应用内升级已在 GitHub 托管临时 Windows 环境通过。
+状态：v1.14.1 已重新公开为稳定 Latest，替换原先的 v1.13.1。[下载发布包](https://github.com/ice-juice/git-keymaster-app/releases/tag/v1.14.1)。Windows 1.14.0 → 1.14.1 的真实应用内升级已在 GitHub 托管临时 Windows 环境通过。
+
+2026-12-07 发现 GitHub Release 对象已不在，标签 `v1.14.1` 仍指向 `4ba6e34`。已用该次构建产物中哈希一致的安装包重新挂回 Release，桌面签名沿用原文件，安卓包和更新清单用同一把应用公钥对应的私钥重签，并标为稳定版。公开后的 Windows NSIS 与 `.sig` 哈希和 12 月 5 日验收记录一致；三份更新清单字节相同，版本为 1.14.1，macOS 下限为 14.0。稳定通道地址 `/releases/latest/download/latest.json` 已指向这一版。
 
 发布以已推送的 dev `31e6d26` 为基础，包含分组同步修复、平台账号设置与 Cloudflare 接入引导。版本文件统一为 1.14.1；固定发布标签指向 `4ba6e34faa9a62d5c74a24935d2e69a8770fbfee`。后续提交只完善测试与验收记录，不重打标签或替换已发布安装包。原工作目录的未提交生成文件和测试资料不纳入发布。
 
