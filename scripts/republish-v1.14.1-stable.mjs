@@ -110,11 +110,10 @@ const signed = signLatestJsonText(serializeLatestJson({
   notes,
   pub_date: "2026-12-05T20:11:33Z",
   platforms,
-  minimumSystemVersions: { darwin: "14.0" },
 }));
 const manifest = JSON.parse(signed);
-if (manifest.version !== "1.14.1" || manifest.minimumSystemVersions?.darwin !== "14.0") {
-  throw new Error("manifest version or macOS floor changed");
+if (manifest.version !== "1.14.1" || manifest.minimumSystemVersions) {
+  throw new Error("stable manifest must remain v1 so 1.13.1 can verify it");
 }
 for (const name of ["latest.json", "latest-zh-CN.json", "latest-en-US.json"]) {
   fs.writeFileSync(path.join(outputDir, name), signed);

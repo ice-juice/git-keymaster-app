@@ -1,0 +1,39 @@
+# 只手动运行。把已公开的 v1.14.1 稳定清单改签为 1.13.1 能验证的 v1，不替换安装包。
+name: Resign v1.14.1 manifest v1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  resign:
+    if: github.repository == 'ice-juice/git-keymaster-app'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Build the application signature verifier
+        run: cargo build --locked --manifest-path scripts/preview-release-verifier/Cargo.toml
+
+      - name: Re-sign the stable manifest for v1 clients
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PREVIEW_VERIFIER: ${{ github.workspace }}/scripts/preview-release-verifier/target/debug/preview-release-verifier
+        run: node scripts/resign-v1.14.1-manifest-v1.mjs
