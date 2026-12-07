@@ -1,0 +1,46 @@
+# 只手动运行。用 2026-12-05 已验证的 v1.14.1 安装包重建 Release，并标为稳定 Latest。
+# Release 已存在时脚本会直接失败，避免覆盖。
+name: Republish v1.14.1 stable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'ice-juice/git-keymaster-app'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Build the application signature verifier
+        run: cargo build --locked --manifest-path scripts/preview-release-verifier/Cargo.toml
+
+      - name: Download the verified v1.14.1 artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 47561018848 --repo ice-juice/git-keymaster-app --dir "$RUNNER_TEMP/v1.14.1-artifacts"
+
+      - name: Sign the manifest and publish the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PREVIEW_VERIFIER: ${{ github.workspace }}/scripts/preview-release-verifier/target/debug/preview-release-verifier
+        run: node scripts/republish-v1.14.1-stable.mjs "$RUNNER_TEMP/v1.14.1-artifacts" "$RUNNER_TEMP/v1.14.1-release"
